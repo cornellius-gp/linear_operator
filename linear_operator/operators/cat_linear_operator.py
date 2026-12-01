@@ -187,6 +187,8 @@ class CatLinearOperator(LinearOperator):
 
         # Find out for which indices we switch to different tensors
         target_tensors = self.idx_to_tensor_idx[cat_dim_indices]
+        # Resolve negative indices against the full concatenation before subtracting component offsets.
+        indices[self.cat_dim] = cat_dim_indices % self.size(self.cat_dim)
         does_switch_tensor = torch.ones(target_tensors.numel() + 1, dtype=torch.bool, device=self.device)
         torch.ne(target_tensors[:-1], target_tensors[1:], out=does_switch_tensor[1:-1])
 
@@ -257,6 +259,8 @@ class CatLinearOperator(LinearOperator):
 
             # Find out for which indices we switch to different tensors
             target_tensors = self.idx_to_tensor_idx[cat_dim_indices]
+            # Resolve negative indices against the full concatenation before subtracting component offsets.
+            indices[self.cat_dim] = cat_dim_indices % self.size(self.cat_dim)
             does_switch_tensor = torch.ones(target_tensors.numel() + 1, dtype=torch.bool, device=self.device)
             torch.ne(target_tensors[:-1], target_tensors[1:], out=does_switch_tensor[1:-1])
 
@@ -287,7 +291,7 @@ class CatLinearOperator(LinearOperator):
 
         elif isinstance(cat_dim_indices, int):  # Should only happen for cat on batch dim
             target_tensor = self.idx_to_tensor_idx[cat_dim_indices].item()
-            cat_dim_indices = cat_dim_indices - self.cat_dim_cum_sizes[target_tensor]
+            cat_dim_indices = cat_dim_indices % self.size(self.cat_dim) - self.cat_dim_cum_sizes[target_tensor]
             indices[self.cat_dim] = cat_dim_indices
             res_list = [self.linear_ops[target_tensor]._getitem(indices[-2], indices[-1], *indices[:-2])]
 
