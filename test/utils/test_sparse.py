@@ -11,7 +11,7 @@ class TestSparse(unittest.TestCase):
     def setUp(self):
         self.indices = torch.tensor([[0, 1, 2, 3, 4], [2, 1, 0, 0, 1]], dtype=torch.long)
         self.values = torch.tensor([3, 4, 5, 2, 6], dtype=torch.float)
-        self.sparse = torch.sparse.FloatTensor(self.indices, self.values, torch.Size((5, 3)))
+        self.sparse = torch.sparse_coo_tensor(self.indices, self.values, torch.Size((5, 3)), check_invariants=False)
         self.dense = self.sparse.to_dense()
 
     def test_sparse_eye(self):
