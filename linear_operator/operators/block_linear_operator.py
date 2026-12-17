@@ -71,7 +71,13 @@ class BlockLinearOperator(LinearOperator):
 
         new_size = _compute_getitem_size(self, batch_indices + (row_index, col_index))
         if 0 in new_size:
-            return DenseLinearOperator(torch.zeros(new_size, dtype=self.dtype, device=self.device))
+            result = torch.zeros(new_size, dtype=self.dtype, device=self.device)
+            if torch.is_grad_enabled() and self.requires_grad:
+                # Empty views keep the input gradients zero without materializing the matrix.
+                for arg in self.representation():
+                    if arg.requires_grad:
+                        result = result + arg.unsqueeze(0)[:0].sum().to(result)
+            return DenseLinearOperator(result)
 
         # Which rows and columns of the blocks a slice selects depends on how the blocks are laid out,
         # so subclasses handle the slices that they can map onto the blocks. Otherwise, use the base case.

@@ -7,6 +7,7 @@ import torch
 
 from linear_operator.operators import (
     BlockDiagLinearOperator,
+    BlockInterleavedLinearOperator,
     CatLinearOperator,
     DenseLinearOperator,
     DiagLinearOperator,
@@ -54,6 +55,28 @@ class TestBlockDiagLinearOperatorCatBase(_BlockSliceTestMixin, BaseTestCase, uni
 
     def evaluate_linear_op(self, linear_op):
         return torch.block_diag(*(block.tensor[0] for block in linear_op.base_linear_op.linear_ops))
+
+
+class TestEmptyBlockSliceAutograd(unittest.TestCase):
+    def test_empty_rows_and_columns_preserve_gradients(self):
+        layouts = (BlockDiagLinearOperator, BlockInterleavedLinearOperator)
+        empty_ranges = (
+            (slice(1, 1), slice(None)),
+            (slice(None), slice(1, 1)),
+        )
+        for layout, (rows, cols) in product(layouts, empty_ranges):
+            with self.subTest(layout=layout.__name__, rows=rows, cols=cols):
+                first = torch.randn(1, 2, 2, dtype=torch.double, requires_grad=True)
+                second = torch.randn(2, 2, 2, dtype=torch.double, requires_grad=True)
+                base = CatLinearOperator(DenseLinearOperator(first), DenseLinearOperator(second), dim=0)
+                op = layout(base)
+                result = op[rows, cols].to_dense()
+                expected = op.to_dense()[rows, cols]
+                torch.testing.assert_close(result, expected)
+                actual_grads = torch.autograd.grad(result.sum(), (first, second))
+                expected_grads = torch.autograd.grad(expected.sum(), (first, second))
+                for actual, reference in zip(actual_grads, expected_grads):
+                    torch.testing.assert_close(actual, reference)
 
 
 class TestBlockDiagLinearOperator(_BlockSliceTestMixin, LinearOperatorTestCase, unittest.TestCase):
