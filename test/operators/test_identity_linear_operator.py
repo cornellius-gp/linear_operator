@@ -183,6 +183,18 @@ class TestIdentityLinearOperatorBatch(TestIdentityLinearOperator):
     def evaluate_linear_op(self, linear_op):
         return torch.eye(5).expand(3, 6, 5, 5)
 
+    def test_inv_quad_logdet_vector_rhs(self):
+        linear_op = self.create_linear_op()
+        rhs = torch.arange(1.0, linear_op.shape[:-1].numel() + 1).reshape(linear_op.shape[:-1])
+        rhs.requires_grad_()
+
+        inv_quad, logdet = linear_op.inv_quad_logdet(rhs, logdet=True)
+
+        torch.testing.assert_close(inv_quad, rhs.square().sum(-1))
+        torch.testing.assert_close(logdet, torch.zeros_like(inv_quad))
+        (grad,) = torch.autograd.grad(inv_quad.sum(), rhs)
+        torch.testing.assert_close(grad, 2 * rhs)
+
 
 if __name__ == "__main__":
     unittest.main()
