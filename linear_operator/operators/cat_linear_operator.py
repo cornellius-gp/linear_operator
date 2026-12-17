@@ -111,8 +111,13 @@ class CatLinearOperator(LinearOperator):
             raise RuntimeError("Slicing a CatLinearOperator with a step is not currently supported!")
 
         cat_size = self.size(self.cat_dim)
-        start_idx = slice_idx.start % cat_size if slice_idx.start is not None else 0
-        stop_idx = slice_idx.stop % cat_size if slice_idx.stop is not None else cat_size
+        start_idx, stop_idx, _ = slice_idx.indices(cat_size)
+        if start_idx >= stop_idx:
+            if not cat_size:
+                return [0], [slice(0, 0, None)]
+            tensor_idx = self.idx_to_tensor_idx[min(start_idx, cat_size - 1)].item()
+            local_idx = start_idx - self.cat_dim_cum_sizes[tensor_idx].item()
+            return [tensor_idx], [slice(local_idx, local_idx, None)]
 
         first_tensor_idx = self.idx_to_tensor_idx[start_idx].item()
         last_tensor_idx = self.idx_to_tensor_idx[stop_idx - 1].item()
@@ -326,7 +331,7 @@ class CatLinearOperator(LinearOperator):
             index = [slice(None, None, None) for _ in range(rhs.ndimension())]
             for t, size, rhs in zip(self.linear_ops, self.cat_dim_sizes, rhs_):
                 index[-2] = slice(curr_idx, curr_idx + size, None)
-                res_list.append(t._matmul(rhs[index]))
+                res_list.append(t._matmul(rhs[tuple(index)]))
                 curr_idx += size
             # copy result back to output device and sum
             res_list = [x.to(output_device) for x in res_list]

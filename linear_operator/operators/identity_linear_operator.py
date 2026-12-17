@@ -196,7 +196,7 @@ class IdentityLinearOperator(ConstantDiagLinearOperator):
         else:
             rhs_batch_shape = inv_quad_rhs.shape[1 + self.batch_dim :]
             inv_quad_term = inv_quad_rhs.mul(inv_quad_rhs).sum(-(1 + len(rhs_batch_shape)))
-            if reduce_inv_quad:
+            if reduce_inv_quad and rhs_batch_shape:
                 inv_quad_term = inv_quad_term.sum(-1)
 
         if logdet:
