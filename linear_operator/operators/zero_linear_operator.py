@@ -6,7 +6,7 @@ import torch
 from torch import Tensor
 
 from linear_operator.operators._linear_operator import IndexType, LinearOperator
-
+from linear_operator.utils.generic import _to_helper
 from linear_operator.utils.getitem import _compute_getitem_size
 from linear_operator.utils.memoize import cached
 
@@ -17,7 +17,7 @@ class ZeroLinearOperator(LinearOperator):
 
     :param sizes: The size of each dimension (including batch dimensions).
     :param dtype: Dtype that the LinearOperator will be operating on. (Default: :meth:`torch.get_default_dtype()`).
-    :param device: Device that the LinearOperator will be operating on. (Default: CPU).
+    :param device: Device that the LinearOperator will be operating on. (Default: PyTorch's default device).
     """
 
     def __init__(self, *sizes: tuple[int, ...], dtype: torch.dtype | None = None, device: torch.device | None = None):
@@ -25,7 +25,8 @@ class ZeroLinearOperator(LinearOperator):
         self.sizes = list(sizes)
 
         self._dtype = dtype or torch.get_default_dtype()
-        self._device = device or torch.device("cpu")
+        # Read the active device context on all supported PyTorch versions.
+        self._device = torch.empty(0).device if device is None else device
 
     @property
     def dtype(self) -> torch.dtype | None:
@@ -51,11 +52,11 @@ class ZeroLinearOperator(LinearOperator):
 
     def _get_indices(self, row_index: IndexType, col_index: IndexType, *batch_indices: IndexType) -> torch.Tensor:
         new_size = _compute_getitem_size(self, batch_indices + (row_index, col_index))
-        return torch.zeros(*new_size)
+        return torch.zeros(new_size, dtype=self.dtype, device=self.device)
 
     def _getitem(self, row_index: IndexType, col_index: IndexType, *batch_indices: IndexType) -> LinearOperator:
         new_size = _compute_getitem_size(self, batch_indices + (row_index, col_index))
-        return ZeroLinearOperator(*new_size)
+        return ZeroLinearOperator(*new_size, dtype=self.dtype, device=self.device)
 
     def _matmul(
         self: LinearOperator,  # shape: (*batch, M, N)
@@ -72,6 +73,10 @@ class ZeroLinearOperator(LinearOperator):
             *batch_shape, m, n = rhs.shape
             output_shape = (*batch_shape, new_m, n)
         return torch.zeros(*output_shape, dtype=rhs.dtype, device=rhs.device)
+
+    def _permute_batch(self, *dims: int) -> LinearOperator:
+        batch_sizes = [self.sizes[d] for d in dims]
+        return self.__class__(*batch_sizes, *self.sizes[-2:], dtype=self._dtype, device=self._device)
 
     def _prod_batch(self, dim: int) -> LinearOperator:
         sizes = list(self.sizes)
@@ -167,6 +172,12 @@ class ZeroLinearOperator(LinearOperator):
             )
         return res
 
+    def clone(self) -> LinearOperator:
+        return self.to()
+
+    def detach(self) -> LinearOperator:
+        return self.to()
+
     def div(self, other: float | torch.Tensor) -> LinearOperator:
         return self
 
@@ -191,7 +202,13 @@ class ZeroLinearOperator(LinearOperator):
     def logdet(
         self: LinearOperator,  # shape: (*batch, M, N)
     ) -> Tensor:  # shape: (*batch)
-        return torch.log(torch.tensor(0.0))
+        if not self.is_square:
+            raise RuntimeError("logdet requires square matrices.")
+        if not (self.dtype.is_floating_point or self.dtype.is_complex):
+            raise RuntimeError(f"logdet requires a floating-point or complex dtype, got {self.dtype}.")
+        # The determinant of the empty matrix is one.
+        logdet = 0.0 if self.size(-1) == 0 else -torch.inf
+        return torch.full(self.batch_shape, logdet, dtype=self.dtype, device=self.device)
 
     def matmul(
         self: LinearOperator,  # shape: (*batch, M, N)
@@ -223,11 +240,26 @@ class ZeroLinearOperator(LinearOperator):
     ) -> Tensor:  # shape: (..., N, P) or (..., N) or (..., O, P) or (..., O)
         raise RuntimeError("ZeroLinearOperators are not invertible!")
 
+    def to(
+        self: LinearOperator,  # shape: (*batch, M, N)
+        *args,
+        **kwargs,
+    ) -> LinearOperator:  # shape: (*batch, M, N)
+        args = tuple(torch.device(arg) if isinstance(arg, str) else arg for arg in args)
+        if isinstance(kwargs.get("device"), str):
+            kwargs["device"] = torch.device(kwargs["device"])
+        device, dtype = _to_helper(*args, **kwargs)
+        return self.__class__(
+            *self.sizes,
+            dtype=self.dtype if dtype is None else dtype,
+            device=self.device if device is None else device,
+        )
+
     @cached
     def to_dense(
         self: LinearOperator,  # shape: (*batch, M, N)
     ) -> Tensor:  # shape: (*batch, M, N)
-        return torch.zeros(*self.sizes)
+        return torch.zeros(self.sizes, dtype=self.dtype, device=self.device)
 
     def transpose(self, dim1: int, dim2: int) -> LinearOperator:
         sizes = self.sizes.copy()
@@ -235,7 +267,10 @@ class ZeroLinearOperator(LinearOperator):
         sizes[dim1] = sizes[dim2]
         sizes[dim2] = tmp
 
-        return ZeroLinearOperator(*sizes)
+        return ZeroLinearOperator(*sizes, dtype=self.dtype, device=self.device)
+
+    def type(self: LinearOperator, dtype: torch.dtype) -> LinearOperator:
+        return self.to(dtype=dtype)
 
     def __add__(
         self: LinearOperator,  # shape: (..., #M, #N)
