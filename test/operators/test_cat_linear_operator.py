@@ -165,6 +165,21 @@ class TestCatLinearOperatorSliceBounds(unittest.TestCase):
                             actual_grad = torch.zeros_like(source)
                         torch.testing.assert_close(actual_grad, expected_grad)
 
+    def test_empty_slice_after_structured_component(self) -> None:
+        first = DiagLinearOperator(torch.arange(1.0, 5.0))
+        second = torch.arange(16.0).reshape(4, 4).requires_grad_()
+        linear_op = CatLinearOperator(first, DenseLinearOperator(second), dim=-1)
+        dense = torch.cat((first.to_dense(), second), dim=-1)
+
+        for selected in (slice(5, 5), slice(6, 5), slice(9, None)):
+            with self.subTest(selected=selected):
+                actual = linear_op[:, selected].to_dense()
+                expected = dense[:, selected]
+                torch.testing.assert_close(actual, expected)
+                (actual_grad,) = torch.autograd.grad(actual.sum(), second)
+                (expected_grad,) = torch.autograd.grad(expected.sum(), second)
+                torch.testing.assert_close(actual_grad, expected_grad)
+
     def test_nonempty_structured_slice_bounds(self) -> None:
         slices = [slice(None, 8), slice(1, 8), slice(None, 20), slice(-20, 7), slice(1, -1)]
         for operator in (DiagLinearOperator, IdentityLinearOperator):

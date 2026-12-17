@@ -114,7 +114,11 @@ class CatLinearOperator(LinearOperator):
         cat_size = self.size(self.cat_dim)
         start_idx, stop_idx, _ = slice_idx.indices(cat_size)
         if start_idx >= stop_idx:
-            return [0], [slice(0, 0, None)]
+            if not cat_size:
+                return [0], [slice(0, 0, None)]
+            tensor_idx = self.idx_to_tensor_idx[min(start_idx, cat_size - 1)].item()
+            local_idx = start_idx - self.cat_dim_cum_sizes[tensor_idx].item()
+            return [tensor_idx], [slice(local_idx, local_idx, None)]
 
         first_tensor_idx = self.idx_to_tensor_idx[start_idx].item()
         last_tensor_idx = self.idx_to_tensor_idx[stop_idx - 1].item()
