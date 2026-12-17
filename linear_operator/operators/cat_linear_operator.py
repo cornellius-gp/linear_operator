@@ -327,7 +327,7 @@ class CatLinearOperator(LinearOperator):
             index = [slice(None, None, None) for _ in range(rhs.ndimension())]
             for t, size, rhs in zip(self.linear_ops, self.cat_dim_sizes, rhs_):
                 index[-2] = slice(curr_idx, curr_idx + size, None)
-                res_list.append(t._matmul(rhs[index]))
+                res_list.append(t._matmul(rhs[tuple(index)]))
                 curr_idx += size
             # copy result back to output device and sum
             res_list = [x.to(output_device) for x in res_list]
