@@ -4,7 +4,14 @@ import unittest
 
 import torch
 
-from linear_operator.operators import IdentityLinearOperator, to_dense
+from linear_operator.operators import (
+    ConstantDiagLinearOperator,
+    DenseLinearOperator,
+    DiagLinearOperator,
+    IdentityLinearOperator,
+    RootLinearOperator,
+    to_dense,
+)
 from linear_operator.test.linear_operator_test_case import LinearOperatorTestCase
 
 
@@ -102,6 +109,28 @@ class TestIdentityLinearOperator(LinearOperatorTestCase, unittest.TestCase):
         linear_op = self.create_linear_op()
         log = linear_op.log().to_dense()
         self.assertAllClose(log, torch.zeros(*linear_op.shape))
+
+    def test_mul_matrix(self):
+        identity = self.create_linear_op()
+        row = torch.arange(1.0, identity.size(-1) + 1).unsqueeze(0)
+        dense = row.mT @ row
+        root = RootLinearOperator(row.mT)
+        small = IdentityLinearOperator(1, batch_shape=torch.Size([2]))
+        for left, right, result_type in (
+            (identity, dense, DiagLinearOperator),
+            (identity, DenseLinearOperator(dense), DiagLinearOperator),
+            (identity, root, DiagLinearOperator),
+            (identity, row, DiagLinearOperator),
+            (identity, row.mT, DiagLinearOperator),
+            (identity, identity, IdentityLinearOperator),
+            (identity, IdentityLinearOperator(1), IdentityLinearOperator),
+            (identity, ConstantDiagLinearOperator(torch.tensor([2.5]), 5), ConstantDiagLinearOperator),
+            (small, root, RootLinearOperator),
+        ):
+            expected = to_dense(left) * to_dense(right)
+            for result in (left * right, right * left, torch.mul(left, right), torch.mul(right, left)):
+                self.assertIsInstance(result, result_type)
+                self.assertAllClose(result.to_dense(), expected)
 
     def test_logdet(self):
         linear_op = self.create_linear_op()
