@@ -9,6 +9,46 @@ from linear_operator.test.utils import approx_equal
 
 
 class TestZeroLinearOperator(unittest.TestCase):
+    def test_constructor_uses_torch_defaults(self):
+        default_dtype = torch.get_default_dtype()
+        try:
+            torch.set_default_dtype(torch.float64)
+            with torch.device("meta"):
+                implicit = ZeroLinearOperator(2, 3)
+                explicit = ZeroLinearOperator(2, 3, device=torch.device("cpu"), dtype=torch.float32)
+        finally:
+            torch.set_default_dtype(default_dtype)
+
+        implicit_dense = implicit.to_dense()
+        self.assertEqual(implicit_dense.device, torch.device("meta"))
+        self.assertEqual(implicit_dense.dtype, torch.float64)
+        torch.testing.assert_close(explicit.to_dense(), torch.zeros(2, 3, device="cpu", dtype=torch.float32))
+
+    def test_to_device(self):
+        zero = ZeroLinearOperator(2, 4, 4, dtype=torch.float64, device=torch.device("meta"))
+        expected = torch.zeros(2, 4, 4, dtype=torch.float64)
+        for converted in (zero.to("cpu"), zero.to(device="cpu"), zero.to(torch.device("cpu"))):
+            self.assertEqual(converted.device, torch.device("cpu"))
+            torch.testing.assert_close(converted.to_dense(), expected)
+
+    def test_clone_and_detach_preserve_metadata(self):
+        zero = ZeroLinearOperator(2, 4, 4, dtype=torch.float64, device=torch.device("meta"))
+        for result in (zero.clone(), zero.detach()):
+            self.assertEqual(result.shape, zero.shape)
+            self.assertEqual(result.dtype, zero.dtype)
+            self.assertEqual(result.device, zero.device)
+
+    def test_logdet_edge_cases(self):
+        for shape in ((0, 0), (2, 0, 0), (0, 4, 4)):
+            zero = ZeroLinearOperator(*shape, dtype=torch.float64)
+            torch.testing.assert_close(zero.logdet(), torch.logdet(zero.to_dense()))
+
+        with self.assertRaisesRegex(RuntimeError, "square matrices"):
+            ZeroLinearOperator(2, 3, 4).logdet()
+        for dtype in (torch.bool, torch.int64):
+            with self.assertRaisesRegex(RuntimeError, "floating-point or complex"):
+                ZeroLinearOperator(4, 4, dtype=dtype).logdet()
+
     def test_dtype_device_preservation(self):
         devices = [torch.device("cpu")]
         if torch.cuda.is_available():

@@ -17,7 +17,7 @@ class ZeroLinearOperator(LinearOperator):
 
     :param sizes: The size of each dimension (including batch dimensions).
     :param dtype: Dtype that the LinearOperator will be operating on. (Default: :meth:`torch.get_default_dtype()`).
-    :param device: Device that the LinearOperator will be operating on. (Default: CPU).
+    :param device: Device that the LinearOperator will be operating on. (Default: PyTorch's default device).
     """
 
     def __init__(self, *sizes: tuple[int, ...], dtype: torch.dtype | None = None, device: torch.device | None = None):
@@ -25,7 +25,8 @@ class ZeroLinearOperator(LinearOperator):
         self.sizes = list(sizes)
 
         self._dtype = dtype or torch.get_default_dtype()
-        self._device = device or torch.device("cpu")
+        # Read the active device context on all supported PyTorch versions.
+        self._device = torch.empty(0).device if device is None else device
 
     @property
     def dtype(self) -> torch.dtype | None:
@@ -171,6 +172,12 @@ class ZeroLinearOperator(LinearOperator):
             )
         return res
 
+    def clone(self) -> LinearOperator:
+        return self.to()
+
+    def detach(self) -> LinearOperator:
+        return self.to()
+
     def div(self, other: float | torch.Tensor) -> LinearOperator:
         return self
 
@@ -195,7 +202,13 @@ class ZeroLinearOperator(LinearOperator):
     def logdet(
         self: LinearOperator,  # shape: (*batch, M, N)
     ) -> Tensor:  # shape: (*batch)
-        return torch.full(self.batch_shape, -torch.inf, dtype=self.dtype, device=self.device)
+        if not self.is_square:
+            raise RuntimeError("logdet requires square matrices.")
+        if not (self.dtype.is_floating_point or self.dtype.is_complex):
+            raise RuntimeError(f"logdet requires a floating-point or complex dtype, got {self.dtype}.")
+        # The determinant of the empty matrix is one.
+        logdet = 0.0 if self.size(-1) == 0 else -torch.inf
+        return torch.full(self.batch_shape, logdet, dtype=self.dtype, device=self.device)
 
     def matmul(
         self: LinearOperator,  # shape: (*batch, M, N)
@@ -232,6 +245,9 @@ class ZeroLinearOperator(LinearOperator):
         *args,
         **kwargs,
     ) -> LinearOperator:  # shape: (*batch, M, N)
+        args = tuple(torch.device(arg) if isinstance(arg, str) else arg for arg in args)
+        if isinstance(kwargs.get("device"), str):
+            kwargs["device"] = torch.device(kwargs["device"])
         device, dtype = _to_helper(*args, **kwargs)
         return self.__class__(
             *self.sizes,
