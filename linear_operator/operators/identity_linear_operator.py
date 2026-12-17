@@ -6,6 +6,7 @@ import torch
 from torch import Tensor
 
 from linear_operator.operators._linear_operator import IndexType, LinearOperator
+from linear_operator.operators.dense_linear_operator import DenseLinearOperator
 from linear_operator.operators.diag_linear_operator import ConstantDiagLinearOperator
 from linear_operator.operators.zero_linear_operator import ZeroLinearOperator
 
@@ -102,6 +103,29 @@ class IdentityLinearOperator(ConstantDiagLinearOperator):
         self: LinearOperator, other: float | torch.Tensor  # shape: (*batch, M, N)
     ) -> LinearOperator:  # shape: (*batch, M, N)
         return ConstantDiagLinearOperator(self.diag_values * other, diag_shape=self.diag_shape)
+
+    def _mul_matrix(self, other: LinearOperator) -> LinearOperator:
+        if isinstance(other, ConstantDiagLinearOperator):
+            values = self.diag_values * other.diag_values
+            size = other.diag_shape if self.diag_shape == 1 else self.diag_shape
+            if isinstance(other, IdentityLinearOperator):
+                return IdentityLinearOperator(
+                    size, batch_shape=values.shape[:-1], dtype=values.dtype, device=values.device
+                )
+            return ConstantDiagLinearOperator(values, diag_shape=size)
+
+        if self.matrix_shape != other.matrix_shape:
+            shape = torch.broadcast_shapes(self.shape, other.shape)
+            if self.diag_shape == 1:
+                # A broadcasted 1-by-1 identity multiplies every entry by one.
+                if (
+                    self.diag_values.device == other.device
+                    and torch.promote_types(self.diag_values.dtype, other.dtype) == other.dtype
+                ):
+                    return other if other.shape == shape else other.expand(shape)
+                return DenseLinearOperator(self.to_dense() * other.to_dense())
+            other = DenseLinearOperator(other.to_dense().expand(shape))
+        return super()._mul_matrix(other)
 
     def _permute_batch(self, *dims: int) -> LinearOperator:
         batch_shape = self.diag_values.permute(*dims, -1).shape[:-1]
