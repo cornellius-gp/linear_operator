@@ -153,12 +153,17 @@ In code, a `LinearOperator` is a class that
 For example:
 
 ```python
+import linear_operator
+import torch
+
+
 class DiagLinearOperator(linear_operator.LinearOperator):
     r"""
     A LinearOperator representing a diagonal matrix.
     """
     def __init__(self, diag):
         # diag: the vector that defines the diagonal of the matrix
+        super().__init__(diag)
         self.diag = diag
 
     def _matmul(self, v):
@@ -175,12 +180,12 @@ class DiagLinearOperator(linear_operator.LinearOperator):
         return self.diag.log().sum(dim=-1)
 # ...
 
-D = DiagLinearOperator(torch.tensor([1., 2., 3.])
+D = DiagLinearOperator(torch.tensor([1., 2., 3.]))
 # Represents the matrix
 #   [[1., 0., 0.],
 #    [0., 2., 0.],
 #    [0., 0., 3.]]
-torch.matmul(D, torch.tensor([4., 5., 6.])
+torch.matmul(D, torch.tensor([4., 5., 6.]))
 # Returns [4., 10., 18.]
 ```
 
