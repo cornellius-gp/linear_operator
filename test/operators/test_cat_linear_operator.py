@@ -116,6 +116,14 @@ class TestCatLinearOperatorBatchCat(LinearOperatorTestCase, unittest.TestCase):
     def evaluate_linear_op(self, linear_op):
         return self.psd_mat.detach().clone().requires_grad_()
 
+    def test_negative_cat_dim_indices(self):
+        linear_op = self.create_linear_op()
+        dense = self.evaluate_linear_op(linear_op)
+        batches = torch.tensor([-1, 0, -3, -1])
+        for index in (-1, batches, (batches, ..., torch.tensor([0, 1, 2, 3]))):
+            with self.subTest(index=index):
+                self.assertAllClose(linear_op[index].to_dense(), dense[index])
+
     def test_getitem_broadcasted_tensor_index(self):
         linear_op = self.create_linear_op()
 
