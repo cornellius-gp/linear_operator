@@ -4,7 +4,7 @@ import unittest
 
 import torch
 
-from linear_operator.operators import ZeroLinearOperator
+from linear_operator.operators import CatLinearOperator, DenseLinearOperator, SumLinearOperator, ZeroLinearOperator
 from linear_operator.test.utils import approx_equal
 
 
@@ -23,6 +23,31 @@ class TestZeroLinearOperator(unittest.TestCase):
         self.assertEqual(implicit_dense.device, torch.device("meta"))
         self.assertEqual(implicit_dense.dtype, torch.float64)
         torch.testing.assert_close(explicit.to_dense(), torch.zeros(2, 3, device="cpu", dtype=torch.float32))
+
+    def test_representation_tree(self):
+        zero = ZeroLinearOperator(2, 3, 4, dtype=torch.float64, device=torch.device("meta"))
+        self.assertEqual(zero.representation(), ())
+        rebuilt = zero.representation_tree()()
+        self.assertEqual(rebuilt.shape, zero.shape)
+        self.assertEqual(rebuilt.dtype, zero.dtype)
+        self.assertEqual(rebuilt.device, zero.device)
+
+    def test_cat_matmul(self):
+        block = torch.randn(2, 3, requires_grad=True)
+        rhs = torch.randn(4, 2, requires_grad=True)
+        op = CatLinearOperator(ZeroLinearOperator(2, 1), DenseLinearOperator(block), dim=-1)
+        actual = op @ rhs
+        expected = torch.cat([torch.zeros(2, 1), block], dim=-1) @ rhs
+        torch.testing.assert_close(actual, expected)
+        torch.testing.assert_close(
+            torch.autograd.grad(actual.sum(), (block, rhs)), torch.autograd.grad(expected.sum(), (block, rhs))
+        )
+
+    def test_sum_matmul_backward(self):
+        block = torch.randn(2, 3, requires_grad=True)
+        op = SumLinearOperator(DenseLinearOperator(block), ZeroLinearOperator(2, 3))
+        (op @ torch.ones(3)).sum().backward()
+        torch.testing.assert_close(block.grad, torch.ones_like(block))
 
     def test_to_device(self):
         zero = ZeroLinearOperator(2, 4, 4, dtype=torch.float64, device=torch.device("meta"))
