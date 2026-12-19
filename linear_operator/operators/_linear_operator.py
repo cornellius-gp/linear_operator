@@ -1931,6 +1931,12 @@ class LinearOperator(object):
             elif other.shape[-2:] == torch.Size((1, 1)) and self.batch_shape == broadcast_shape[:-2]:
                 return self._mul_constant(other.view(*other.shape[:-2]))
 
+        if isinstance(other, LinearOperator):
+            from linear_operator.operators.identity_linear_operator import IdentityLinearOperator
+
+            if isinstance(other, IdentityLinearOperator):
+                return other._mul_matrix(self)
+
         return self._mul_matrix(to_linear_operator(other))
 
     @property
