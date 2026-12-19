@@ -10,7 +10,7 @@ import torch
 from linear_operator import settings
 from linear_operator.utils.broadcasting import _pad_with_singletons
 
-IndexType = types.EllipsisType | slice | Iterable[int] | torch.LongTensor | int
+IndexType = types.EllipsisType | slice | Iterable[int] | torch.LongTensor | torch.BoolTensor | int
 
 # A slice that does nothing to a dimension
 _noop_index = slice(None, None, None)
