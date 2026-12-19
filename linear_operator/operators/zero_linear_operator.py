@@ -20,13 +20,21 @@ class ZeroLinearOperator(LinearOperator):
     :param device: Device that the LinearOperator will be operating on. (Default: PyTorch's default device).
     """
 
-    def __init__(self, *sizes: tuple[int, ...], dtype: torch.dtype | None = None, device: torch.device | None = None):
-        super(ZeroLinearOperator, self).__init__(*sizes)
+    def __init__(
+        self,
+        *sizes: int,
+        dtype: torch.dtype | None = None,
+        device: torch.device | None = None,
+        _shape: tuple[int, ...] | None = None,
+    ):
+        if _shape is not None:
+            sizes = _shape
         self.sizes = list(sizes)
-
         self._dtype = dtype or torch.get_default_dtype()
         # Read the active device context on all supported PyTorch versions.
         self._device = torch.empty(0).device if device is None else device
+        # Keep the shape out of the tensor arguments when rebuilding a composite operator.
+        super().__init__(_shape=sizes, dtype=self._dtype, device=self._device)
 
     @property
     def dtype(self) -> torch.dtype | None:
@@ -35,9 +43,6 @@ class ZeroLinearOperator(LinearOperator):
     @property
     def device(self) -> torch.device | None:
         return self._device
-
-    def _bilinear_derivative(self, left_vecs: Tensor, right_vecs: Tensor) -> tuple[Tensor | None, ...]:
-        raise RuntimeError("Backwards through a ZeroLinearOperator is not possible")
 
     def _diagonal(
         self: LinearOperator,  # shape: (..., M, N)
