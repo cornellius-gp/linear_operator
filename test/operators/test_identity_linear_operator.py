@@ -212,6 +212,16 @@ class TestIdentityLinearOperatorBatch(TestIdentityLinearOperator):
     def evaluate_linear_op(self, linear_op):
         return torch.eye(5).expand(3, 6, 5, 5)
 
+    def test_mul_batch_constants(self):
+        identity = self.create_linear_op()
+        weights = torch.arange(1.0, 7.0).view(6, 1, 1)
+        expected = identity.to_dense() * weights
+        for product in (identity * weights, weights * identity, torch.mul(identity, weights)):
+            torch.testing.assert_close(product.to_dense(), expected)
+
+        scalar = torch.tensor(2.0, dtype=torch.float64)
+        torch.testing.assert_close((identity * scalar).to_dense(), identity.to_dense() * scalar)
+
     def test_inv_quad_logdet_vector_rhs(self):
         linear_op = self.create_linear_op()
         rhs = torch.arange(1.0, linear_op.shape[:-1].numel() + 1).reshape(linear_op.shape[:-1])

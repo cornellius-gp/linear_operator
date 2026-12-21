@@ -18,6 +18,18 @@ def kron_diag(*lts):
     return diag.mT.reshape(*diag.shape[:-2], -1)
 
 
+def test_constant_diag_mul_batch_constants():
+    diag = ConstantDiagLinearOperator(torch.tensor([[2.0], [3.0]]), diag_shape=4)
+    weights = torch.tensor([5.0, 7.0]).view(2, 1, 1)
+    expected = diag.to_dense() * weights
+    for product in (diag * weights, weights * diag, torch.mul(diag, weights)):
+        assert isinstance(product, ConstantDiagLinearOperator)
+        torch.testing.assert_close(product.to_dense(), expected)
+
+    scalar = torch.tensor(2.0, dtype=torch.float64)
+    torch.testing.assert_close((diag * scalar).to_dense(), diag.to_dense() * scalar)
+
+
 class TestDiagLinearOperator(LinearOperatorTestCase, unittest.TestCase):
     seed = 0
     should_test_sample = True
