@@ -33,6 +33,14 @@ class TestCholLinearOperator(LinearOperatorTestCase, unittest.TestCase):
         chol = linear_op.root.to_dense()
         return chol.matmul(chol.mT)
 
+    def test_evaluate_kernel_preserves_upper(self):
+        lower = self.create_linear_op()
+        upper = CholLinearOperator(lower.root.mT, upper=True)
+        evaluated = upper.evaluate_kernel()
+
+        self.assertTrue(evaluated.upper)
+        self.assertAllClose(evaluated.to_dense(), lower.to_dense())
+
     def test_inverse(self):
         linear_op = self.create_linear_op()
         linear_op_copy = linear_op.detach().clone()

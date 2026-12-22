@@ -42,7 +42,7 @@ class CholLinearOperator(RootLinearOperator):
                 chol = TriangularLinearOperator(chol, upper=True)
             else:
                 raise ValueError("chol must be either lower or upper triangular")
-        super().__init__(chol)
+        super().__init__(chol, upper=upper)
         self.upper = upper
 
     @property
