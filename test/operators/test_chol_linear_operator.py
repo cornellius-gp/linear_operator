@@ -41,6 +41,17 @@ class TestCholLinearOperator(LinearOperatorTestCase, unittest.TestCase):
         self.assertTrue(evaluated.upper)
         self.assertAllClose(evaluated.to_dense(), lower.to_dense())
 
+    def test_upper_batch_and_scalar_operations(self):
+        lower = self.create_linear_op()
+        upper = CholLinearOperator(lower.root.mT, upper=True)
+        expanded = upper.expand(2, *upper.shape)
+
+        self.assertTrue(expanded.upper)
+        self.assertAllClose(expanded.to_dense(), lower.to_dense().expand(2, *lower.shape))
+        self.assertTrue(expanded[0].upper)
+        self.assertAllClose(expanded[0].to_dense(), lower.to_dense())
+        self.assertAllClose((upper * 4).to_dense(), lower.to_dense() * 4)
+
     def test_inverse(self):
         linear_op = self.create_linear_op()
         linear_op_copy = linear_op.detach().clone()
