@@ -13,14 +13,14 @@ assignees: ''
 
 ## To reproduce
 
-** Code snippet to reproduce **
+**Code snippet to reproduce**
 ```python
 # Your code goes here
 # Please make sure it does not require any external dependencies (other than PyTorch!)
 # (We much prefer small snippets rather than links to existing libraries!)
 ```
 
-** Stack trace/error message **
+**Stack trace/error message**
 ```
 // Paste the bad output here!
 ```
