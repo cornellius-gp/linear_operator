@@ -1252,25 +1252,26 @@ class LinearOperatorTestCase(RectangularLinearOperatorTestCase):
         lt_from_svd = U @ torch.diag_embed(S) @ Vt
         self.assertAllClose(lt_from_svd, evaluated, **self.tolerances["svd"])
 
-        # if there are repeated singular values, we'll skip checking the singular vectors
+        # Gaps at the input matrix's roundoff scale do not determine individual singular vectors.
         U_abs, U_actual_abs = U.abs(), U_actual.abs()
         Vt_abs, Vt_actual_abs = Vt.abs(), Vt_actual.abs()
-        any_svals_repeated = False
+        has_close_singular_values = False
+        relative_resolution = max(evaluated.shape[-2:]) * torch.finfo(evaluated.dtype).eps
         for idx in product(*[range(b) for b in S_actual.shape[:-1]]):
-            Si = S_actual[idx]
-            if torch.unique(Si.detach()).shape[-1] == Si.shape[-1]:  # detach to avoid pytorch/pytorch#41389
+            values = S_actual[idx].detach()
+            if (values[:-1] - values[1:] > relative_resolution * values[:1]).all():
                 self.assertAllClose(U_abs[idx], U_actual_abs[idx], **self.tolerances["svd"])
                 self.assertAllClose(Vt_abs[idx], Vt_actual_abs[idx], **self.tolerances["svd"])
             else:
-                any_svals_repeated = True
+                has_close_singular_values = True
 
         # Perform backward pass
         svd_grad = torch.randn_like(S)
         ((S * svd_grad).sum()).backward()
         ((S_actual * svd_grad).sum()).backward()
 
-        # Check grads if there were no repeated singular values
-        if not any_svals_repeated:
+        # Compare gradients when the singular values can be distinguished.
+        if not has_close_singular_values:
             for arg, arg_copy in zip(linear_op.representation(), linear_op_copy.representation()):
                 if arg_copy.requires_grad and arg_copy.is_leaf and arg_copy.grad is not None:
                     self.assertAllClose(arg.grad, arg_copy.grad, **self.tolerances["svd"])
@@ -1284,3 +1285,16 @@ class LinearOperatorTestCase(RectangularLinearOperatorTestCase):
         except RuntimeError:
             raise RuntimeError(f"Could not convert {type(linear_op)} to double.")
         self.assertEqual(linear_op.dtype, torch.float64)
+
+    def test_to_device_or_dtype_only(self):
+        # to() with only a device (only a dtype) should keep the dtype (device) of the linear_op
+        linear_op = self.create_linear_op()
+        evaluated = self.evaluate_linear_op(linear_op)
+        device = evaluated.device
+        for res in (linear_op.to(device), linear_op.to(device=device)):
+            self.assertEqual(res.dtype, linear_op.dtype)
+            self.assertEqual(res.device, device)
+            self.assertAllClose(res.to_dense(), evaluated)
+        res = res.to(torch.float64)
+        self.assertEqual(res.dtype, torch.float64)
+        self.assertEqual(res.device, device)
