@@ -6,9 +6,9 @@ import torch
 from torch import Tensor
 
 from linear_operator.operators._linear_operator import IndexType, LinearOperator
+from linear_operator.operators.dense_linear_operator import DenseLinearOperator
 from linear_operator.operators.diag_linear_operator import ConstantDiagLinearOperator
 from linear_operator.operators.zero_linear_operator import ZeroLinearOperator
-
 from linear_operator.utils.generic import _to_helper
 from linear_operator.utils.getitem import _compute_getitem_size, _is_noop_index
 from linear_operator.utils.memoize import cached
@@ -103,11 +103,28 @@ class IdentityLinearOperator(ConstantDiagLinearOperator):
     ) -> LinearOperator:  # shape: (*batch, M, N)
         return ConstantDiagLinearOperator(self.diag_values * other, diag_shape=self.diag_shape)
 
-    def _mul_matrix(
-        self: LinearOperator,  # shape: (..., #M, #N)
-        other: torch.Tensor | LinearOperator,  # shape: (..., #M, #N)
-    ) -> LinearOperator:  # shape: (..., M, N)
-        return other
+    def _mul_matrix(self, other: LinearOperator) -> LinearOperator:
+        if isinstance(other, ConstantDiagLinearOperator):
+            values = self.diag_values * other.diag_values
+            size = other.diag_shape if self.diag_shape == 1 else self.diag_shape
+            if isinstance(other, IdentityLinearOperator):
+                return IdentityLinearOperator(
+                    size, batch_shape=values.shape[:-1], dtype=values.dtype, device=values.device
+                )
+            return ConstantDiagLinearOperator(values, diag_shape=size)
+
+        if self.matrix_shape != other.matrix_shape:
+            shape = torch.broadcast_shapes(self.shape, other.shape)
+            if self.diag_shape == 1:
+                # A broadcasted 1-by-1 identity multiplies every entry by one.
+                if (
+                    self.diag_values.device == other.device
+                    and torch.promote_types(self.diag_values.dtype, other.dtype) == other.dtype
+                ):
+                    return other if other.shape == shape else other.expand(shape)
+                return DenseLinearOperator(self.to_dense() * other.to_dense())
+            other = DenseLinearOperator(other.to_dense().expand(shape))
+        return super()._mul_matrix(other)
 
     def _permute_batch(self, *dims: int) -> LinearOperator:
         batch_shape = self.diag_values.permute(*dims, -1).shape[:-1]
@@ -197,7 +214,7 @@ class IdentityLinearOperator(ConstantDiagLinearOperator):
         else:
             rhs_batch_shape = inv_quad_rhs.shape[1 + self.batch_dim :]
             inv_quad_term = inv_quad_rhs.mul(inv_quad_rhs).sum(-(1 + len(rhs_batch_shape)))
-            if reduce_inv_quad:
+            if reduce_inv_quad and rhs_batch_shape:
                 inv_quad_term = inv_quad_term.sum(-1)
 
         if logdet:
@@ -279,7 +296,11 @@ class IdentityLinearOperator(ConstantDiagLinearOperator):
         new_kwargs = {}
         for arg in self._args:
             if hasattr(arg, "to"):
-                if hasattr(arg, "dtype") and arg.dtype.is_floating_point == dtype.is_floating_point:
+                if (
+                    dtype is not None
+                    and hasattr(arg, "dtype")
+                    and arg.dtype.is_floating_point == dtype.is_floating_point
+                ):
                     new_args.append(arg.to(dtype=dtype, device=device))
                 else:
                     new_args.append(arg.to(device=device))
@@ -290,6 +311,6 @@ class IdentityLinearOperator(ConstantDiagLinearOperator):
                 new_kwargs[name] = val.to(dtype=dtype, device=device)
             else:
                 new_kwargs[name] = val
-        new_kwargs["device"] = device
-        new_kwargs["dtype"] = dtype
+        new_kwargs["device"] = self.device if device is None else device
+        new_kwargs["dtype"] = self.dtype if dtype is None else dtype
         return self.__class__(*new_args, **new_kwargs)

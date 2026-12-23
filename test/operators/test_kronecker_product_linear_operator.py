@@ -43,6 +43,23 @@ class TestKroneckerProductLinearOperator(LinearOperatorTestCase, unittest.TestCa
         res = kron(res, linear_op.linear_ops[2].tensor)
         return res
 
+    def test_triangular_orientation(self):
+        linear_op = self.create_linear_op()
+        for upper in (False, True):
+            with self.subTest(upper=upper):
+                factor = linear_op.cholesky(upper=upper)
+                self.assertEqual(factor.upper, upper)
+                self.assertEqual(factor.mT.upper, not upper)
+                self.assertAllClose(factor.mT.to_dense(), factor.to_dense().mT)
+
+                evaluated = factor.evaluate_kernel()
+                self.assertEqual(evaluated.upper, upper)
+                self.assertAllClose(evaluated.to_dense(), factor.to_dense())
+
+                expanded = factor.expand(2, *factor.shape)
+                self.assertEqual(expanded.upper, upper)
+                self.assertAllClose(expanded.to_dense(), factor.to_dense().expand(2, *factor.shape))
+
 
 class TestKroneckerProductLinearOperatorBatch(TestKroneckerProductLinearOperator):
     seed = 0
