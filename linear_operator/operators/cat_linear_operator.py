@@ -332,10 +332,9 @@ class CatLinearOperator(LinearOperator):
         elif self.cat_dim == -1:
             curr_idx = 0
             res_list = []
-            index = [slice(None, None, None) for _ in range(rhs.ndimension())]
-            for t, size, rhs in zip(self.linear_ops, self.cat_dim_sizes, rhs_):
-                index[-2] = slice(curr_idx, curr_idx + size, None)
-                res_list.append(t._matmul(rhs[tuple(index)]))
+            for t, size, rhs in zip(self.linear_ops, self.cat_dim_sizes.tolist(), rhs_):
+                narrow_dim = -2 if rhs.ndimension() > 1 else -1
+                res_list.append(t._matmul(rhs.narrow(narrow_dim, curr_idx, size)))
                 curr_idx += size
             # copy result back to output device and sum
             res_list = [x.to(output_device) for x in res_list]
