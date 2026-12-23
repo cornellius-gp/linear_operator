@@ -33,6 +33,16 @@ class MulLinearOperator(LinearOperator):
             left_linear_op = left_linear_op.root_decomposition()
         if not isinstance(right_linear_op, RootLinearOperator):
             right_linear_op = right_linear_op.root_decomposition()
+        # Expand the factors so repeated batches share the original decompositions.
+        if left_linear_op.matrix_shape == right_linear_op.matrix_shape and (
+            left_linear_op.batch_shape != right_linear_op.batch_shape
+        ):
+            batch_shape = torch.broadcast_shapes(left_linear_op.batch_shape, right_linear_op.batch_shape)
+            if left_linear_op.batch_shape != batch_shape:
+                left_linear_op = left_linear_op._expand_batch(batch_shape)
+            if right_linear_op.batch_shape != batch_shape:
+                right_linear_op = right_linear_op._expand_batch(batch_shape)
+
         super().__init__(left_linear_op, right_linear_op)
         self.left_linear_op = left_linear_op
         self.right_linear_op = right_linear_op

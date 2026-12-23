@@ -1896,7 +1896,7 @@ class LinearOperator(object):
         from linear_operator.operators.zero_linear_operator import ZeroLinearOperator
 
         if isinstance(other, ZeroLinearOperator):
-            return other
+            return other.mul(self)
 
         if not (torch.is_tensor(other) or isinstance(other, LinearOperator)):
             other = torch.tensor(other, dtype=self.dtype, device=self.device)
