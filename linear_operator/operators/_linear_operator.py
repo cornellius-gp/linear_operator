@@ -14,11 +14,9 @@ from typing import Any, Callable
 
 import numpy as np
 import torch
-
 from torch import Tensor
 
 import linear_operator
-
 from linear_operator import settings, utils
 from linear_operator.functions._diagonalization import Diagonalization
 from linear_operator.functions._inv_quad import InvQuad
@@ -2820,7 +2818,7 @@ class LinearOperator(object):
         elif isinstance(other, DiagLinearOperator):
             return AddedDiagLinearOperator(self, other)
         elif isinstance(other, RootLinearOperator):
-            return self.add_low_rank(other.root)
+            return self.add_low_rank(other.root_decomposition().root)
         elif isinstance(other, Tensor):
             other = to_linear_operator(other)
             shape = torch.broadcast_shapes(self.shape, other.shape)

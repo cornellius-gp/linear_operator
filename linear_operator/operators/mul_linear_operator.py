@@ -7,7 +7,6 @@ from torch import Tensor
 from linear_operator.operators._linear_operator import IndexType, LinearOperator
 from linear_operator.operators.linear_operator_representation_tree import LinearOperatorRepresentationTree
 from linear_operator.operators.root_linear_operator import RootLinearOperator
-
 from linear_operator.utils.broadcasting import _matmul_broadcast_shape
 from linear_operator.utils.memoize import cached
 
@@ -29,10 +28,8 @@ class MulLinearOperator(LinearOperator):
         if left_linear_op._root_decomposition_size() < right_linear_op._root_decomposition_size():
             left_linear_op, right_linear_op = right_linear_op, left_linear_op
 
-        if not isinstance(left_linear_op, RootLinearOperator):
-            left_linear_op = left_linear_op.root_decomposition()
-        if not isinstance(right_linear_op, RootLinearOperator):
-            right_linear_op = right_linear_op.root_decomposition()
+        left_linear_op = left_linear_op.root_decomposition()
+        right_linear_op = right_linear_op.root_decomposition()
         super().__init__(left_linear_op, right_linear_op)
         self.left_linear_op = left_linear_op
         self.right_linear_op = right_linear_op

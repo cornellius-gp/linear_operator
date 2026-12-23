@@ -8,10 +8,15 @@ from typing import Callable
 import torch
 from torch import Tensor
 
-from linear_operator.operators._linear_operator import LinearOperator
+from linear_operator.operators._linear_operator import IndexType, LinearOperator
+from linear_operator.operators.diag_linear_operator import DiagLinearOperator
+from linear_operator.operators.kronecker_product_linear_operator import (
+    KroneckerProductLinearOperator,
+    KroneckerProductTriangularLinearOperator,
+)
 from linear_operator.operators.root_linear_operator import RootLinearOperator
 from linear_operator.operators.triangular_linear_operator import _TriangularLinearOperatorBase, TriangularLinearOperator
-
+from linear_operator.utils.getitem import _is_noop_index
 from linear_operator.utils.memoize import cached
 
 
@@ -27,9 +32,15 @@ class CholLinearOperator(RootLinearOperator):
         (i.e. :math:`\mathbf R^\top \mathbf R`).
         If false, then the orientation is assumed to be a lower triangular matrix
         (i.e. :math:`\mathbf L \mathbf L^\top`).
+        If omitted, use the orientation of the supplied factor.
     """
 
-    def __init__(self, chol: _TriangularLinearOperatorBase, upper: bool = False):
+    # Operators serialized before inverse factors were tracked have no instance field.
+    _inverse_factor: bool = False
+
+    def __init__(
+        self, chol: _TriangularLinearOperatorBase | Tensor, upper: bool | None = None, *, _inverse_factor: bool = False
+    ) -> None:
         if not isinstance(chol, _TriangularLinearOperatorBase):
             warnings.warn(
                 "chol argument to CholLinearOperator should be a TriangularLinearOperator. "
@@ -42,8 +53,15 @@ class CholLinearOperator(RootLinearOperator):
                 chol = TriangularLinearOperator(chol, upper=True)
             else:
                 raise ValueError("chol must be either lower or upper triangular")
-        super().__init__(chol, upper=upper)
+        upper = getattr(chol, "upper", False) if upper is None else upper
+        # A caller may specify the orientation on this operator or on the triangular wrapper.
+        factor_upper = upper != _inverse_factor
+        if type(chol) is TriangularLinearOperator and chol.upper != factor_upper:
+            chol = TriangularLinearOperator(tensor=chol, upper=factor_upper)
+        kwargs = {"_inverse_factor": True} if _inverse_factor else {}
+        super().__init__(root=chol, upper=upper, **kwargs)
         self.upper = upper
+        self._inverse_factor = _inverse_factor
 
     @property
     def _chol_diag(
@@ -55,17 +73,37 @@ class CholLinearOperator(RootLinearOperator):
     def _cholesky(
         self: LinearOperator, upper: bool | None = False  # shape: (*batch, N, N)
     ) -> LinearOperator:  # shape: (*batch, N, N)
-        if upper == self.upper:
-            return self.root
-        else:
-            return self.root._transpose_nonbatch()
+        if self._inverse_factor:
+            # The inverse factor has the opposite triangular orientation from a Cholesky factor.
+            if isinstance(self.root, KroneckerProductTriangularLinearOperator):
+                factors = self._root_decomposition().linear_ops
+                return KroneckerProductLinearOperator(*(factor @ factor.mT for factor in factors))._cholesky(
+                    upper=upper
+                )
+            return super()._cholesky(upper=upper)
+        return self.root if upper == self.upper else self.root._transpose_nonbatch()
 
     @cached
     def _diagonal(
         self: LinearOperator,  # shape: (..., M, N)
     ) -> torch.Tensor:  # shape: (..., N)
-        # TODO: Can we be smarter here?
-        return (self.root.to_dense() ** 2).sum(-1)
+        return (self.root.to_dense() ** 2).sum(dim=-2 if self.upper else -1)
+
+    def _get_indices(self, row_index: IndexType, col_index: IndexType, *batch_indices: IndexType) -> Tensor:
+        if self.upper:
+            return self.root_decomposition()._get_indices(row_index, col_index, *batch_indices)
+        return super()._get_indices(row_index, col_index, *batch_indices)
+
+    def _getitem(self, row_index: IndexType, col_index: IndexType, *batch_indices: IndexType) -> LinearOperator:
+        if _is_noop_index(row_index) and _is_noop_index(col_index):
+            return super()._getitem(row_index, col_index, *batch_indices)
+        # Some rows of a Cholesky factor are not a triangular matrix, so return a RootLinearOperator
+        return RootLinearOperator(self._root_decomposition())._getitem(row_index, col_index, *batch_indices)
+
+    def _matmul(self, rhs: Tensor) -> Tensor:
+        if self.upper:
+            return self.root._t_matmul(self.root._matmul(rhs))
+        return super()._matmul(rhs)
 
     def _solve(
         self: LinearOperator,  # shape: (..., N, N)
@@ -81,7 +119,7 @@ class CholLinearOperator(RootLinearOperator):
     ):
         if num_tridiag:
             return super()._solve(rhs, preconditioner, num_tridiag=num_tridiag)
-        return self.root._cholesky_solve(rhs, upper=self.upper)
+        return self.solve(rhs)
 
     @cached
     def to_dense(
@@ -101,18 +139,19 @@ class CholLinearOperator(RootLinearOperator):
         """
         Returns the inverse of the CholLinearOperator.
         """
-        Linv = self.root.inverse()  # this could be slow in some cases w/ structured lazies
-        return CholLinearOperator(TriangularLinearOperator(Linv, upper=not self.upper), upper=not self.upper)
+        # Inverting the factor keeps its triangular orientation and reverses the product order.
+        return CholLinearOperator(
+            chol=self.root.inverse(),
+            upper=not self.upper,
+            _inverse_factor=not self._inverse_factor and not isinstance(self.root, DiagLinearOperator),
+        )
 
     def inv_quad(
         self: LinearOperator,  # shape: (*batch, N, N)
         inv_quad_rhs: Tensor,  # shape: (*batch, N, M) or (*batch, N)
         reduce_inv_quad: bool = True,
     ) -> Tensor:  # shape: (*batch, M) or (*batch)
-        if self.upper:
-            R = self.root._transpose_nonbatch().solve(inv_quad_rhs)
-        else:
-            R = self.root.solve(inv_quad_rhs)
+        R = self._root_decomposition().solve(inv_quad_rhs)
         inv_quad_term = (R**2).sum(dim=-2)
         if inv_quad_term.numel() and reduce_inv_quad:
             inv_quad_term = inv_quad_term.sum(-1)
@@ -164,14 +203,20 @@ class CholLinearOperator(RootLinearOperator):
 
         return inv_quad_term, logdet_term
 
+    def _root_decomposition(self) -> LinearOperator:
+        return self.root._transpose_nonbatch() if self.upper else self.root
+
+    def root_decomposition(self, method: str | None = None) -> LinearOperator:
+        return RootLinearOperator(root=self._root_decomposition()) if self.upper else self
+
     def root_inv_decomposition(
         self: LinearOperator,  # shape: (*batch, N, N)
         initial_vectors: torch.Tensor | None = None,
         test_vectors: torch.Tensor | None = None,
         method: str | None = None,
     ) -> LinearOperator | Tensor:  # shape: (..., N, N)
-        inv_root = self.root.inverse()
-        return RootLinearOperator(inv_root._transpose_nonbatch())
+        inverse_factor = self.root.inverse()
+        return RootLinearOperator(root=inverse_factor if self.upper else inverse_factor._transpose_nonbatch())
 
     def solve(
         self: LinearOperator,  # shape: (..., N, N)
@@ -181,7 +226,12 @@ class CholLinearOperator(RootLinearOperator):
         is_vector = right_tensor.ndim == 1
         if is_vector:
             right_tensor = right_tensor.unsqueeze(-1)
-        res = self.root._cholesky_solve(right_tensor, upper=self.upper)
+        if self._inverse_factor:
+            transpose = self.root._transpose_nonbatch()
+            left, right = (transpose, self.root) if self.upper else (self.root, transpose)
+            res = right.solve(left.solve(right_tensor))
+        else:
+            res = self.root._cholesky_solve(right_tensor, upper=self.upper)
         if is_vector:
             res = res.squeeze(-1)
         if left_tensor is not None:
