@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import cached_property
+from itertools import accumulate
 from typing import Sequence
 
 import torch
@@ -86,20 +88,27 @@ class CatLinearOperator(LinearOperator):
         self.cat_dim = dim
         self.output_device = output_device
 
-        # Helpers for _getitem
-        cat_dim_sizes = torch.tensor([t.size(dim) for t in linear_ops], device=output_device)
-        cat_dim_cum_sizes = torch.zeros(len(linear_ops) + 1, dtype=torch.long, device=output_device)
-        torch.cumsum(cat_dim_sizes, dim=-1, out=cat_dim_cum_sizes[1:])
-        idx_to_tensor_idx = torch.empty(cat_dim_cum_sizes[-1].item(), dtype=torch.long, device=output_device)
-        for tsr_idx, (start_idx, end_idx) in enumerate(zip(cat_dim_cum_sizes[:-1], cat_dim_cum_sizes[1:])):
-            idx_to_tensor_idx[start_idx.item() : end_idx.item()].fill_(tsr_idx)
-
-        self.cat_dim_sizes = cat_dim_sizes
-        self.cat_dim_cum_sizes = cat_dim_cum_sizes
-        self.idx_to_tensor_idx = idx_to_tensor_idx
+        self._cat_dim_sizes = [t.size(dim) for t in linear_ops]
         self._shape = torch.Size(
-            (*rep_tensor.shape[:positive_dim], cat_dim_cum_sizes[-1].item(), *rep_tensor.shape[positive_dim + 1 :])
+            (*rep_tensor.shape[:positive_dim], sum(self._cat_dim_sizes), *rep_tensor.shape[positive_dim + 1 :])
         )
+
+    # The index tables below are only needed for indexing. They are built on first access, because operators are
+    # re-instantiated often (e.g. by representation trees) without ever being indexed.
+    @cached_property
+    def cat_dim_sizes(self) -> Tensor:
+        """Size of each LinearOperator along the concatenation dimension."""
+        return torch.tensor(self._cat_dim_sizes, dtype=torch.long, device=self.output_device)
+
+    @cached_property
+    def cat_dim_cum_sizes(self) -> Tensor:
+        """Offset of each LinearOperator along the concatenation dimension, followed by the total size."""
+        return torch.tensor([0, *accumulate(self._cat_dim_sizes)], dtype=torch.long, device=self.output_device)
+
+    @cached_property
+    def idx_to_tensor_idx(self) -> Tensor:
+        """Maps an index along the concatenation dimension to the position of the LinearOperator containing it."""
+        return torch.arange(len(self.linear_ops), device=self.output_device).repeat_interleave(self.cat_dim_sizes)
 
     def _split_slice(self, slice_idx: slice) -> tuple[Sequence[int], list[slice]]:
         """
@@ -333,7 +342,7 @@ class CatLinearOperator(LinearOperator):
             curr_idx = 0
             res_list = []
             index = [slice(None, None, None) for _ in range(rhs.ndimension())]
-            for t, size, rhs in zip(self.linear_ops, self.cat_dim_sizes, rhs_):
+            for t, size, rhs in zip(self.linear_ops, self._cat_dim_sizes, rhs_):
                 index[-2] = slice(curr_idx, curr_idx + size, None)
                 res_list.append(t._matmul(rhs[tuple(index)]))
                 curr_idx += size
@@ -347,7 +356,7 @@ class CatLinearOperator(LinearOperator):
             rhs = rhs.expand(*output_shape[:-2], *rhs.shape[-2:])
             curr_idx = 0
             res_list = []
-            for t, size in zip(self.linear_ops, self.cat_dim_sizes):
+            for t, size in zip(self.linear_ops, self._cat_dim_sizes):
                 sub_rhs = rhs.narrow(self.cat_dim, curr_idx, size)
                 res_list.append(t._matmul(sub_rhs))
                 curr_idx += size
