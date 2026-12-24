@@ -152,6 +152,11 @@ class TriangularLinearOperator(LinearOperator, _TriangularLinearOperatorBase):
     ) -> LinearOperator:  # shape: (*batch, N, M)
         return self.__class__(self._tensor._transpose_nonbatch(), upper=not self.upper)
 
+    def cholesky_ex(
+        self: LinearOperator, upper: bool = False, check_errors: bool = False  # shape: (*batch, N, N)
+    ) -> tuple[LinearOperator, Tensor]:  # shape: (*batch, N, N), (*batch)
+        raise NotPSDError("TriangularLinearOperator does not allow a Cholesky decomposition")
+
     def abs(self) -> LinearOperator:
         """
         Returns a TriangleLinearOperator with the absolute value of all diagonal entries.

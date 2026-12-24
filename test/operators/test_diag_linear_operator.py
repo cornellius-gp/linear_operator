@@ -28,6 +28,18 @@ class TestDiagLinearOperator(LinearOperatorTestCase, unittest.TestCase):
         diag = torch.tensor([1.0, 2.0, 4.0, 5.0, 3.0], requires_grad=True)
         return DiagLinearOperator(diag)
 
+    def test_cholesky_ex_not_positive_definite(self):
+        diag = torch.tensor([[1.0, 2.0, 3.0], [1.0, 0.0, -1.0], [float("nan"), 1.0, 1.0]])
+        linear_op = DiagLinearOperator(diag)
+        chol, info = torch.linalg.cholesky_ex(linear_op)
+        self.assertIsInstance(chol, DiagLinearOperator)
+        self.assertEqual(info.dtype, torch.int32)
+        self.assertEqual(info.tolist(), torch.linalg.cholesky_ex(torch.diag_embed(diag)).info.tolist())
+        self.assertAllClose(chol.to_dense()[0], torch.diag(diag[0].sqrt()))
+        torch.linalg.cholesky_ex(linear_op[0], check_errors=True)
+        with self.assertRaises(torch.linalg.LinAlgError):
+            torch.linalg.cholesky_ex(linear_op, check_errors=True)
+
     def evaluate_linear_op(self, linear_op):
         diag = linear_op._diag
         return torch.diag_embed(diag)
