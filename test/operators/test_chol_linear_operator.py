@@ -49,6 +49,10 @@ class TestCholLinearOperator(LinearOperatorTestCase, unittest.TestCase):
         chol = linear_op.root.to_dense()
         return chol.mT.matmul(chol) if linear_op.upper else chol.matmul(chol.mT)
 
+    def _relevant_grad(self, grad):
+        # torch.cholesky_solve returns zeros or nonzeros outside of the triangle, depending on the PyTorch version
+        return grad.triu() if self._upper else grad.tril()
+
     def test_getitem_square_slices(self) -> None:
         linear_op = self.create_linear_op()
         evaluated = self.evaluate_linear_op(linear_op)
