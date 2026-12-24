@@ -8,6 +8,24 @@ from linear_operator.operators import CatLinearOperator, DenseLinearOperator, Di
 from linear_operator.test.linear_operator_test_case import LinearOperatorTestCase
 
 
+class TestCatLinearOperatorIndexing(unittest.TestCase):
+    @unittest.skipUnless(torch.cuda.is_available(), "requires CUDA")
+    def test_indices_on_output_device(self):
+        output_device = torch.device("cuda:0")
+        other_device = torch.device("cuda:1" if torch.cuda.device_count() > 1 else "cpu")
+        matrix = torch.arange(24, device=output_device).reshape(2, 4, 3)
+        op = CatLinearOperator(
+            DenseLinearOperator(matrix[:, :2]),
+            DenseLinearOperator(matrix[:, 2:].to(other_device)),
+            dim=-2,
+            output_device=output_device,
+        )
+        batch = torch.tensor([1, 0, 1], device=output_device)
+        rows = torch.tensor([3, 0, 2], device=output_device)
+        cols = torch.tensor([1, 2, 0], device=output_device)
+        torch.testing.assert_close(op[batch, rows, cols], matrix[batch, rows, cols])
+
+
 class TestCatLinearOperator(LinearOperatorTestCase, unittest.TestCase):
     seed = 1
 
