@@ -282,6 +282,7 @@ This includes
 - `torch.transpose`
 - `torch.unsqueeze`
 - `torch.linalg.cholesky`
+- `torch.linalg.cholesky_ex`
 - `torch.linalg.eigh`
 - `torch.linalg.eigvalsh`
 - `torch.linalg.solve`
