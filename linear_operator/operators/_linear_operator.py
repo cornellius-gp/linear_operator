@@ -1083,7 +1083,10 @@ class LinearOperator(object):
         # would lose the part of B outside of its column space.
         if current_root.shape[-1] != self.shape[-1]:
             return new_linear_op
-        return_triangular = isinstance(current_root, TriangularLinearOperator)
+        # The updated root below is not triangular. Restoring the triangular structure requires a QR decomposition in
+        # addition to the SVD, which is slower than a new Cholesky decomposition.
+        if isinstance(current_root, TriangularLinearOperator):
+            return new_linear_op
 
         # and MM^T = A^{-1}
         current_inv_root = self.root_inv_decomposition(method=root_inv_decomp_method).root.mT
@@ -1130,20 +1133,7 @@ class LinearOperator(object):
         # finally \tilde{L}^{-1} = L^{-1} U \tilde{S}^{-1}
         updated_inv_root = current_inv_root.mT.matmul(inner_inv_root)
 
-        if return_triangular and inner_root.shape[-1] == current_root.shape[-1]:
-            from linear_operator.operators.chol_linear_operator import CholLinearOperator
-
-            updated_root_dense = to_dense(updated_root)
-            q_mat, r_mat = torch.linalg.qr(updated_root_dense.mT)
-            signs = torch.diagonal(r_mat, dim1=-2, dim2=-1).sign()
-            signs = torch.where(signs == 0, torch.ones_like(signs), signs)
-            q_mat = q_mat * signs.unsqueeze(-2)
-            r_mat = r_mat * signs.unsqueeze(-1)
-            updated_root = TriangularLinearOperator(r_mat.mT, upper=False)
-            updated_inv_root = TriangularLinearOperator(to_dense(updated_inv_root).matmul(q_mat), upper=True)
-            add_to_cache(new_linear_op, "root_decomposition", CholLinearOperator(updated_root))
-        else:
-            add_to_cache(new_linear_op, "root_decomposition", RootLinearOperator(updated_root))
+        add_to_cache(new_linear_op, "root_decomposition", RootLinearOperator(updated_root))
         add_to_cache(new_linear_op, "root_inv_decomposition", RootLinearOperator(updated_inv_root))
 
         return new_linear_op
