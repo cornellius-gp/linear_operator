@@ -81,9 +81,9 @@ class TestNonSymmetricToeplitzLinearOperator(RectangularLinearOperatorTestCase, 
 
     def test_matches_scipy(self):
         linear_op = self.create_linear_op().detach()
-        column, row = linear_op.column.reshape(-1, 4), linear_op.row.reshape(-1, 4)
+        column, row = linear_op.column.reshape(-1, 4).cpu(), linear_op.row.reshape(-1, 4).cpu()
         expected = torch.stack([torch.from_numpy(scipy_toeplitz(c, r)) for c, r in zip(column, row)])
-        self.assertAllClose(linear_op.to_dense(), expected.view(linear_op.shape))
+        self.assertAllClose(linear_op.to_dense().cpu(), expected.view(linear_op.shape))
 
     def test_diagonal_and_jitter(self):
         linear_op = self.create_linear_op()
