@@ -9,7 +9,7 @@ from linear_operator.operators._linear_operator import IndexType, LinearOperator
 from linear_operator.operators.dense_linear_operator import DenseLinearOperator
 from linear_operator.operators.diag_linear_operator import ConstantDiagLinearOperator
 from linear_operator.operators.zero_linear_operator import ZeroLinearOperator
-from linear_operator.utils.generic import _to_helper
+from linear_operator.utils.generic import _cuda_device, _to_helper
 from linear_operator.utils.getitem import _compute_getitem_size, _is_noop_index
 from linear_operator.utils.memoize import cached
 
@@ -270,6 +270,15 @@ class IdentityLinearOperator(ConstantDiagLinearOperator):
             sqrt_inv_matmul = lhs @ rhs
             inv_quad = lhs.pow(2).sum(dim=-1)
             return sqrt_inv_matmul, inv_quad
+
+    def cpu(self: LinearOperator) -> LinearOperator:  # shape: (*batch, N, N)
+        # The base implementation only moves tensor arguments, and this operator has none.
+        return self.to(device=torch.device("cpu"))
+
+    def cuda(
+        self: LinearOperator, device_id: int | str | torch.device | None = None  # shape: (*batch, N, N)
+    ) -> LinearOperator:  # shape: (*batch, N, N)
+        return self.to(device=_cuda_device(device_id))
 
     def type(self: LinearOperator, dtype: torch.dtype) -> LinearOperator:
         return IdentityLinearOperator(

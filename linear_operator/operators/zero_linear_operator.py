@@ -6,7 +6,7 @@ import torch
 from torch import Tensor
 
 from linear_operator.operators._linear_operator import IndexType, LinearOperator
-from linear_operator.utils.generic import _to_helper
+from linear_operator.utils.generic import _cuda_device, _to_helper
 from linear_operator.utils.getitem import _compute_getitem_size
 from linear_operator.utils.memoize import cached
 
@@ -174,6 +174,15 @@ class ZeroLinearOperator(LinearOperator):
 
     def clone(self) -> LinearOperator:
         return self.to()
+
+    def cpu(self: LinearOperator) -> LinearOperator:  # shape: (*batch, M, N)
+        # The base implementation only moves tensor arguments, and this operator has none.
+        return self.to(device=torch.device("cpu"))
+
+    def cuda(
+        self: LinearOperator, device_id: int | str | torch.device | None = None  # shape: (*batch, M, N)
+    ) -> LinearOperator:  # shape: (*batch, M, N)
+        return self.to(device=_cuda_device(device_id))
 
     def detach(self) -> LinearOperator:
         return self.to()

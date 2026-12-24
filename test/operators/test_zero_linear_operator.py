@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import unittest
+from unittest.mock import patch
 
 import torch
 
@@ -30,6 +31,19 @@ class TestZeroLinearOperator(unittest.TestCase):
         for converted in (zero.to("cpu"), zero.to(device="cpu"), zero.to(torch.device("cpu"))):
             self.assertEqual(converted.device, torch.device("cpu"))
             torch.testing.assert_close(converted.to_dense(), expected)
+
+    def test_cpu_and_cuda(self):
+        zero = ZeroLinearOperator(2, 4, 4, dtype=torch.float64, device=torch.device("meta"))
+        converted = zero.cpu()
+        self.assertEqual((converted.dtype, converted.device), (torch.float64, torch.device("cpu")))
+        torch.testing.assert_close(converted.to_dense(), torch.zeros(2, 4, 4, dtype=torch.float64))
+
+        # The operator allocates no memory, so the CUDA metadata can be checked without a GPU.
+        for device_id, index in ((None, 1), (0, 0), ("cuda:2", 2), (torch.device("cuda", 3), 3)):
+            with self.subTest(device_id=device_id), patch("torch.cuda.current_device", return_value=1):
+                converted = zero.cuda(device_id)
+                self.assertEqual(converted.shape, zero.shape)
+                self.assertEqual((converted.dtype, converted.device), (torch.float64, torch.device("cuda", index)))
 
     def test_clone_and_detach_preserve_metadata(self):
         zero = ZeroLinearOperator(2, 4, 4, dtype=torch.float64, device=torch.device("meta"))

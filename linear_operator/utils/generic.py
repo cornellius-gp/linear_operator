@@ -5,6 +5,15 @@ from __future__ import annotations
 import torch
 
 
+def _cuda_device(device_id: int | str | torch.device | None = None) -> torch.device:
+    """
+    Resolve the argument of :meth:`torch.Tensor.cuda` to a device. `None` selects the current CUDA device.
+    """
+    if device_id is None:
+        device_id = torch.cuda.current_device()
+    return torch.device("cuda", device_id) if isinstance(device_id, int) else torch.device(device_id)
+
+
 def _to_helper(*args, **kwargs) -> tuple[torch.device | None, torch.dtype | None]:
     """
     Silently plucks out dtype and devices from a list of arguments. Can contain
