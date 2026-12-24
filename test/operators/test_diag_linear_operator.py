@@ -34,7 +34,8 @@ class TestDiagLinearOperator(LinearOperatorTestCase, unittest.TestCase):
         chol, info = torch.linalg.cholesky_ex(linear_op)
         self.assertIsInstance(chol, DiagLinearOperator)
         self.assertEqual(info.dtype, torch.int32)
-        self.assertEqual(info.tolist(), torch.linalg.cholesky_ex(torch.diag_embed(diag)).info.tolist())
+        # Not compared with torch.linalg.cholesky_ex, because its info for NaNs depends on the device
+        self.assertEqual(info.tolist(), [0, 2, 1])
         self.assertAllClose(chol.to_dense()[0], torch.diag(diag[0].sqrt()))
         torch.linalg.cholesky_ex(linear_op[0], check_errors=True)
         with self.assertRaises(torch.linalg.LinAlgError):
