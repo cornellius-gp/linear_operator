@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 
 import unittest
+from unittest.mock import patch
 
 import torch
 
-from linear_operator.operators import DenseLinearOperator, KroneckerProductLinearOperator
+from linear_operator.operators import DenseLinearOperator, KroneckerProductLinearOperator, MatmulLinearOperator
 from linear_operator.test.linear_operator_test_case import LinearOperatorTestCase, RectangularLinearOperatorTestCase
 
 
@@ -111,6 +112,18 @@ class TestKroneckerProductLinearOperatorRectangularMultiBatch(TestKroneckerProdu
             DenseLinearOperator(a), DenseLinearOperator(b), DenseLinearOperator(c)
         )
         return kp_linear_op
+
+
+class TestKroneckerProductRequiresGrad(unittest.TestCase):
+    def test_frozen_tensors_stay_frozen(self):
+        frozen = torch.nn.Parameter(torch.randn(3, 4, 4), requires_grad=False)
+        trainable = torch.nn.Parameter(torch.randn(3, 4, 4))
+        linear_op = MatmulLinearOperator(DenseLinearOperator(frozen), DenseLinearOperator(trainable))
+        # Operators may return themselves (or share their tensors) if they already have the batch shape
+        with patch.object(MatmulLinearOperator, "_expand_batch", lambda self, batch_shape: self):
+            KroneckerProductLinearOperator(linear_op, DenseLinearOperator(torch.randn(3, 2, 2)))
+        self.assertFalse(frozen.requires_grad)
+        self.assertTrue(trainable.requires_grad)
 
 
 if __name__ == "__main__":
