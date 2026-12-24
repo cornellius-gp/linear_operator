@@ -22,6 +22,18 @@ class TestDenseLinearOperator(LinearOperatorTestCase, unittest.TestCase):
     def evaluate_linear_op(self, linear_op):
         return linear_op.tensor
 
+    def test_add_low_rank_with_low_rank_cached_root(self):
+        # A Lanczos root cannot represent the part of the update outside of its column space
+        x = torch.linspace(0, 1, 40, dtype=torch.double).unsqueeze(-1)
+        covar = torch.exp(-0.5 * torch.cdist(x, x).square() / 0.2**2) + 1e-2 * torch.eye(40, dtype=torch.double)
+        low_rank = torch.randn(40, 2, dtype=torch.double)
+        linear_op = DenseLinearOperator(covar)
+        with linear_operator.settings.max_cholesky_size(1), linear_operator.settings.max_root_decomposition_size(10):
+            self.assertEqual(linear_op.root_decomposition().root.shape[-1], 10)
+            new_op = linear_op.add_low_rank(low_rank)
+        res = new_op.root_decomposition().to_dense()
+        self.assertAllClose(res, covar + low_rank @ low_rank.mT, rtol=1e-4, atol=1e-4)
+
     def test_root_decomposition_exact(self):
         linear_op = self.create_linear_op()
         test_mat = torch.randn(*linear_op.batch_shape, linear_op.size(-1), 5)

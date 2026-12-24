@@ -41,12 +41,7 @@ from linear_operator.utils.getitem import (
     IndexType,
 )
 from linear_operator.utils.lanczos import _postprocess_lanczos_root_inv_decomp
-from linear_operator.utils.memoize import (
-    _is_in_cache_ignore_all_args,
-    add_to_cache,
-    cached,
-    pop_from_cache,
-)
+from linear_operator.utils.memoize import _is_in_cache_ignore_all_args, add_to_cache, cached, pop_from_cache
 from linear_operator.utils.pinverse import stable_pinverse
 from linear_operator.utils.warnings import NumericalWarning, PerformanceWarning
 
@@ -1084,6 +1079,10 @@ class LinearOperator(object):
 
         # first get LL^T = A
         current_root = self.root_decomposition(method=root_decomp_method, **root_decomp_kwargs).root
+        # The update keeps the column space of L, so it is only exact for a square root. A low-rank (e.g. Lanczos) root
+        # would lose the part of B outside of its column space.
+        if current_root.shape[-1] != self.shape[-1]:
+            return new_linear_op
         return_triangular = isinstance(current_root, TriangularLinearOperator)
 
         # and MM^T = A^{-1}
