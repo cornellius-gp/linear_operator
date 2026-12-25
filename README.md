@@ -4,7 +4,7 @@
 [![Documentation](https://readthedocs.org/projects/linear-operator/badge/?version=latest)](https://linear-operator.readthedocs.io/en/latest/?badge=latest)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-[![Python Version](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![Python Version](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Conda](https://img.shields.io/conda/v/gpytorch/linear_operator.svg)](https://anaconda.org/gpytorch/linear_operator)
 [![PyPI](https://img.shields.io/pypi/v/linear_operator.svg)](https://pypi.org/project/linear_operator)
 
@@ -359,7 +359,7 @@ See the documentation for a [full list of supported composition and decoration o
 
 ## Installation
 
-LinearOperator requires Python >= 3.10.
+LinearOperator requires Python >= 3.11.
 
 ### Standard Installation (Most Recent Stable Version)
 We recommend installing via `pip` or Anaconda:
