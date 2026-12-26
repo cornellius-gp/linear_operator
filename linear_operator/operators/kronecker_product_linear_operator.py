@@ -99,6 +99,12 @@ class KroneckerProductLinearOperator(LinearOperator):
         self: LinearOperator,  # shape: (..., #M, #N)
         other: Tensor | LinearOperator | float,  # shape: (..., #M, #N)
     ) -> LinearOperator | Tensor:  # shape: (..., M, N)
+        if isinstance(other, KroneckerProductLinearOperator):
+            # The structured sum pairs factors, not just the two full matrices.
+            if len(self.linear_ops) != len(other.linear_ops) or any(
+                a.matrix_shape != b.matrix_shape for a, b in zip(self.linear_ops, other.linear_ops)
+            ):
+                return super().__add__(other)
         if isinstance(other, (KroneckerProductDiagLinearOperator, ConstantDiagLinearOperator)):
             from linear_operator.operators.kronecker_product_added_diag_linear_operator import (
                 KroneckerProductAddedDiagLinearOperator,
