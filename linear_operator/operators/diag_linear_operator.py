@@ -247,6 +247,10 @@ class DiagLinearOperator(TriangularLinearOperator):
             if not torch.all(self.diagonal() == 1):
                 raise RuntimeError("Received `unitriangular=True` but `LinearOperator` does not have a unit diagonal.")
             return rhs
+        if not left and rhs.ndim > 1:
+            if rhs.size(-1) != self.size(-1):
+                raise RuntimeError(f"Incompatible dimensions for right solve: {self.shape} and {rhs.shape}")
+            return rhs / self._diag.unsqueeze(-2)
         return self.solve(right_tensor=rhs)
 
     def sqrt(
@@ -423,7 +427,9 @@ class ConstantDiagLinearOperator(DiagLinearOperator):
     def solve_triangular(
         self, rhs: torch.Tensor, upper: bool, left: bool = True, unitriangular: bool = False
     ) -> torch.Tensor:
-        return rhs / self.diag_values
+        if rhs.ndim > 1 and rhs.size(-2 if left else -1) != self.diag_shape:
+            raise RuntimeError(f"Incompatible dimensions for triangular solve: {self.shape} and {rhs.shape}")
+        return rhs / (self.diag_values if rhs.ndim == 1 else self.diag_values.unsqueeze(-1))
 
     def sqrt(
         self: LinearOperator,  # shape: (*batch, M, N)
