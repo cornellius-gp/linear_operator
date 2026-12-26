@@ -35,7 +35,9 @@ class SumKroneckerLinearOperator(SumLinearOperator):
 
         lt2_inv_roots = [lt.root_inv_decomposition().root for lt in lt2.linear_ops]
 
-        lt2_inv_root_mm_lt2 = [rm.mT.matmul(lt).matmul(rm) for rm, lt in zip(lt2_inv_roots, lt1.linear_ops)]
+        lt2_inv_root_mm_lt2 = [
+            rm.mT.matmul(lt).matmul(rm) for rm, lt in zip(lt2_inv_roots, lt1.linear_ops, strict=True)
+        ]
         inv_root_times_lt1 = KroneckerProductLinearOperator(*lt2_inv_root_mm_lt2).add_jitter(1.0)
         return inv_root_times_lt1
 
