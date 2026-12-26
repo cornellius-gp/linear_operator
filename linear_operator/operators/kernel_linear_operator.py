@@ -268,7 +268,7 @@ class KernelLinearOperator(LinearOperator):
         x1_ = self.x1[(*batch_indices, row_index.div(num_outs_per_in_rows, rounding_mode="floor"))].unsqueeze(
             -2
         )  # x1 will have shape ... x 1 x 1
-        x2_ = self.x2[(*batch_indices, col_index.div(num_outs_per_in_rows, rounding_mode="floor"))].unsqueeze(
+        x2_ = self.x2[(*batch_indices, col_index.div(num_outs_per_in_cols, rounding_mode="floor"))].unsqueeze(
             -2
         )  # x2 will have shape ... x 1 x 1
         tensor_params_ = {name: val[batch_indices] for name, val in self.tensor_params.items()}  # will have shape ...
