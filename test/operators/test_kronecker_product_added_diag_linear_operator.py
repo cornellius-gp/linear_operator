@@ -127,6 +127,24 @@ class TestKroneckerProductAddedKroneckerConstDiagLinearOperator(TestKroneckerPro
         )
         return KroneckerProductAddedDiagLinearOperator(kp_linear_op, diag_linear_op)
 
+    def test_index_inverse_with_batched_constant_noise(self) -> None:
+        factor = torch.tensor([[1.0, 0.25], [0.25, 1.0]], dtype=torch.double)
+        scales = factor.new_tensor([[[2.0]], [[0.5]]])
+        noise = KroneckerProductDiagLinearOperator(
+            ConstantDiagLinearOperator(scales, diag_shape=2),
+            ConstantDiagLinearOperator(factor.new_tensor([1.5]), diag_shape=2),
+        )
+        linear_op = KroneckerProductLinearOperator(factor, factor) + noise
+        with settings.max_cholesky_size(2):
+            inverse = linear_op.root_inv_decomposition()
+
+        matrix = torch.kron(factor, factor) + (1.5 * scales.unsqueeze(-1)) * torch.eye(4, dtype=factor.dtype)
+        expected = torch.linalg.solve(matrix, factor.new_tensor([0.0, 1.0, 0.0, 0.0]))
+        self.assertEqual(inverse.shape, matrix.shape)
+        # A single entry only needs two rows of the inverse root.
+        with mock.patch.object(KroneckerProductLinearOperator, "to_dense", side_effect=AssertionError):
+            torch.testing.assert_close(inverse[..., 0, 1], expected[..., 0])
+
 
 class TestKroneckerProductAddedConstDiagLinearOperator(TestKroneckerProductAddedDiagLinearOperator):
     should_call_cg = False

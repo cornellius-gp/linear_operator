@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+from math import prod
 from typing import Callable
 
 import torch
@@ -268,14 +269,15 @@ class KroneckerProductAddedDiagLinearOperator(AddedDiagLinearOperator):
 
         dlt = self.diag_tensor
         lt = self.linear_op
-        if isinstance(self.diag_tensor, KroneckerProductDiagLinearOperator):
+        if isinstance(dlt, KroneckerProductDiagLinearOperator):
+            # For I + D^{-1/2} K D^{-1/2} = Q S Q^T, an inverse root of K + D is D^{-1/2} Q S^{-1/2}.
             if all(isinstance(tdiag, ConstantDiagLinearOperator) for tdiag in dlt.linear_ops):
                 evals_p_i, evecs = _constant_kpadlt_constructor(lt, dlt)
-                dlt_inv_root = dlt.sqrt().inverse()
-            else:
-                dlt_inv_root, evals_p_i, evecs = _symmetrize_kpadlt_constructor(lt, dlt)
+                # D is scalar per batch. Fold its inverse scale into the spectrum so indexing only needs rows of Q.
+                scale = prod(tdiag.diag_values.rsqrt() for tdiag in dlt.linear_ops)
+                return MatmulLinearOperator(evecs, DiagLinearOperator(evals_p_i._diagonal().rsqrt() * scale))
 
-            # For I + D^{-1/2} K D^{-1/2} = Q S Q^T, an inverse root of K + D is D^{-1/2} Q S^{-1/2}.
+            dlt_inv_root, evals_p_i, evecs = _symmetrize_kpadlt_constructor(lt, dlt)
             evals_p_i_inv_root = DiagLinearOperator(evals_p_i._diagonal().rsqrt())
             return MatmulLinearOperator(dlt_inv_root, MatmulLinearOperator(evecs, evals_p_i_inv_root))
 
