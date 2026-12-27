@@ -271,23 +271,13 @@ class KroneckerProductAddedDiagLinearOperator(AddedDiagLinearOperator):
         if isinstance(self.diag_tensor, KroneckerProductDiagLinearOperator):
             if all(isinstance(tdiag, ConstantDiagLinearOperator) for tdiag in dlt.linear_ops):
                 evals_p_i, evecs = _constant_kpadlt_constructor(lt, dlt)
-                evals_p_i_inv_root = DiagLinearOperator(evals_p_i._diagonal().reciprocal().sqrt())
-                # here we need to scale the eigenvectors by the constants as
-                # A = D^{1/2} Q (\kron a_i^{-1} \Lambda_i + I) Q^\top D^{1/2}
-                # so that we compute
-                # L^{-1/2} = D^{1/2} Q (\kron a_i^{-1} \Lambda_i + I)^{1/2}
-                #       = (\kron a_i^{1/2} Q_i)(\kron a_i^{-1} \Lambda_i + I)^{-1/2}
-                scaled_evecs_list = []
-                for evec_, dlt_ in zip(evecs.linear_ops, dlt.linear_ops):
-                    scaled_evecs_list.append(evec_ * dlt_.diag_values.sqrt())
-                scaled_evecs = KroneckerProductLinearOperator(*scaled_evecs_list)
-                return MatmulLinearOperator(scaled_evecs, evals_p_i_inv_root)
+                dlt_inv_root = dlt.sqrt().inverse()
+            else:
+                dlt_inv_root, evals_p_i, evecs = _symmetrize_kpadlt_constructor(lt, dlt)
 
-            # again, we compute the root decomposition by pulling across the diagonals
-            dlt_sqrt, evals_p_i, evecs = _symmetrize_kpadlt_constructor(lt, dlt)
-            dlt_inv_root = dlt_sqrt.inverse()
-            evals_p_i_root = DiagLinearOperator(evals_p_i._diagonal().reciprocal().sqrt())
-            return MatmulLinearOperator(dlt_inv_root, MatmulLinearOperator(evecs, evals_p_i_root))
+            # For I + D^{-1/2} K D^{-1/2} = Q S Q^T, an inverse root of K + D is D^{-1/2} Q S^{-1/2}.
+            evals_p_i_inv_root = DiagLinearOperator(evals_p_i._diagonal().rsqrt())
+            return MatmulLinearOperator(dlt_inv_root, MatmulLinearOperator(evecs, evals_p_i_inv_root))
 
         return super()._root_inv_decomposition(initial_vectors=initial_vectors)
 

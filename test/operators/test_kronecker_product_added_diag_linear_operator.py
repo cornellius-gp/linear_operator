@@ -83,6 +83,20 @@ class TestKroneckerProductAddedKroneckerDiagLinearOperator(TestKroneckerProductA
         )
         return KroneckerProductAddedDiagLinearOperator(kp_linear_op, diag_linear_op)
 
+    def test_root_inv_decomposition_with_kronecker_noise(self) -> None:
+        linear_op = self.create_linear_op()
+        rhs = torch.eye(linear_op.size(-1), dtype=linear_op.dtype)
+        # Use the structured inverse root while keeping the individual factors small enough for eigh.
+        with settings.max_cholesky_size(4):
+            actual = linear_op.root_inv_decomposition().matmul(rhs)
+        expected = torch.linalg.solve(self.evaluate_linear_op(linear_op), rhs)
+        torch.testing.assert_close(actual, expected)
+
+        noise = linear_op.diag_tensor.representation()
+        torch.testing.assert_close(
+            torch.autograd.grad(actual.trace(), noise), torch.autograd.grad(expected.trace(), noise)
+        )
+
 
 class TestKroneckerProductAddedKroneckerConstDiagLinearOperator(TestKroneckerProductAddedKroneckerDiagLinearOperator):
     should_call_lanczos = True
