@@ -27,6 +27,30 @@ class TestLowRankRootAddedDiagLinearOperator(LinearOperatorTestCase, unittest.Te
         root = linear_op._linear_op.root.tensor
         return root @ root.mT + diag.diag_embed(dim1=-2, dim2=-1)
 
+    def test_inverse(self):
+        linear_op = self.create_linear_op()
+        linear_op_copy = linear_op.detach().clone()
+        linear_op.requires_grad_(True)
+        linear_op_copy.requires_grad_(True)
+        evaluated = self.evaluate_linear_op(linear_op_copy)
+
+        inverse = torch.linalg.inv(linear_op).to_dense()
+        inverse_actual = evaluated.inverse()
+        self.assertAllClose(inverse, inverse_actual)
+
+        # Verify deprecated torch.inverse also dispatches correctly
+        inverse_deprecated = torch.inverse(linear_op).to_dense()
+        self.assertAllClose(inverse, inverse_deprecated)
+
+        # Backwards
+        inverse.sum().backward()
+        inverse_actual.sum().backward()
+
+        # Check grads
+        for arg, arg_copy in zip(linear_op.representation(), linear_op_copy.representation()):
+            if arg_copy.requires_grad and arg_copy.is_leaf and arg_copy.grad is not None:
+                self.assertAllClose(arg.grad, arg_copy.grad)
+
     def _test_solve(self, rhs, lhs=None, cholesky=False):
         linear_op = self.create_linear_op().requires_grad_(True)
         linear_op_copy = linear_op.clone().detach_().requires_grad_(True)
