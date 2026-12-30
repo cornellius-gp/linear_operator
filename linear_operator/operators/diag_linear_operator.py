@@ -180,7 +180,7 @@ class DiagLinearOperator(TriangularLinearOperator):
             for _ in rhs_batch_shape:
                 diag = diag.unsqueeze(-1)
             inv_quad_term = inv_quad_rhs.div(diag).mul(inv_quad_rhs).sum(-(1 + len(rhs_batch_shape)))
-            if reduce_inv_quad:
+            if reduce_inv_quad and rhs_batch_shape:
                 inv_quad_term = inv_quad_term.sum(-1)
 
         if not logdet:
@@ -247,6 +247,10 @@ class DiagLinearOperator(TriangularLinearOperator):
             if not torch.all(self.diagonal() == 1):
                 raise RuntimeError("Received `unitriangular=True` but `LinearOperator` does not have a unit diagonal.")
             return rhs
+        if not left and rhs.ndim > 1:
+            if rhs.size(-1) != self.size(-1):
+                raise RuntimeError(f"Incompatible dimensions for right solve: {self.shape} and {rhs.shape}")
+            return rhs / self._diag.unsqueeze(-2)
         return self.solve(right_tensor=rhs)
 
     def sqrt(
@@ -355,8 +359,11 @@ class ConstantDiagLinearOperator(DiagLinearOperator):
         return self.__class__(self.diag_values.expand(*batch_shape, 1), diag_shape=self.diag_shape)
 
     def _mul_constant(
-        self: LinearOperator, other: float | torch.Tensor  # shape: (*batch, M, N)
+        self: LinearOperator, other: torch.Tensor  # shape: (*batch)
     ) -> LinearOperator:  # shape: (*batch, M, N)
+        # Align batch weights with diag_values (..., 1). Keep scalars zero-dimensional for dtype promotion.
+        if other.ndim > 0:
+            other = other.unsqueeze(-1)
         return self.__class__(self.diag_values * other, diag_shape=self.diag_shape)
 
     def _mul_matrix(
@@ -423,7 +430,9 @@ class ConstantDiagLinearOperator(DiagLinearOperator):
     def solve_triangular(
         self, rhs: torch.Tensor, upper: bool, left: bool = True, unitriangular: bool = False
     ) -> torch.Tensor:
-        return rhs / self.diag_values
+        if rhs.ndim > 1 and rhs.size(-2 if left else -1) != self.diag_shape:
+            raise RuntimeError(f"Incompatible dimensions for triangular solve: {self.shape} and {rhs.shape}")
+        return rhs / (self.diag_values if rhs.ndim == 1 else self.diag_values.unsqueeze(-1))
 
     def sqrt(
         self: LinearOperator,  # shape: (*batch, M, N)

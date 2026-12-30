@@ -166,3 +166,19 @@ class TestKernelLinearOperatorMultiOutput(TestKernelLinearOperator, unittest.Tes
 
     def evaluate_linear_op(self, linop):
         return _multitask_covar_func(linop.x1, linop.x2, **linop.tensor_params).to_dense()
+
+    def test_getitem_different_outputs_per_input(self) -> None:
+        """Paired column indices use the number of outputs per column input."""
+
+        def covar_func(x1: torch.Tensor, x2: torch.Tensor) -> torch.Tensor:
+            values = x1 @ x2.mT
+            return torch.stack((values, 10 * values), dim=-1).flatten(-2)
+
+        x1 = torch.tensor([[1.0], [2.0], [3.0], [4.0]])
+        x2 = torch.tensor([[3.0], [5.0]])
+        linear_op = KernelLinearOperator(x1, x2, covar_func, num_outputs_per_input=(1, 2))
+        dense = covar_func(x1, x2)
+        rows = torch.tensor([0, 2])
+        for cols in (torch.tensor([0, 1]), torch.tensor([2, 3])):
+            with self.subTest(cols=cols):
+                torch.testing.assert_close(linear_op[rows, cols], dense[rows, cols])
