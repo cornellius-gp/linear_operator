@@ -4,11 +4,25 @@ import unittest
 
 import torch
 
-from linear_operator.operators import ZeroLinearOperator
+from linear_operator.operators import IdentityLinearOperator, ZeroLinearOperator
 from linear_operator.test.utils import approx_equal
 
 
 class TestZeroLinearOperator(unittest.TestCase):
+    def test_mul_broadcasts_zero_operator(self):
+        device = torch.device("cpu")
+        op = IdentityLinearOperator(3, batch_shape=torch.Size([2]), device=device, dtype=torch.float64)
+        zero = ZeroLinearOperator(3, 3, device=device, dtype=torch.float32)
+        expected = zero.to_dense().expand(op.shape)
+        for result in (op * zero, zero * op, torch.mul(op, zero), torch.mul(zero, op)):
+            self.assertIsInstance(result, ZeroLinearOperator)
+            torch.testing.assert_close(result.to_dense(), expected)
+
+        incompatible = ZeroLinearOperator(4, 4)
+        for left, right in ((op, incompatible), (incompatible, op)):
+            with self.assertRaises(RuntimeError):
+                left * right
+
     def test_constructor_uses_torch_defaults(self):
         default_dtype = torch.get_default_dtype()
         try:

@@ -14,9 +14,9 @@ from linear_operator.utils.memoize import cached
 
 
 class RootLinearOperator(LinearOperator):
-    def __init__(self, root):
+    def __init__(self, root, **kwargs):
         root = to_linear_operator(root)
-        super().__init__(root)
+        super().__init__(root, **kwargs)
         self.root = root
 
     def _diagonal(
@@ -32,7 +32,7 @@ class RootLinearOperator(LinearOperator):
     ) -> LinearOperator:  # shape: (..., M, N)
         if len(batch_shape) == 0:
             return self
-        return self.__class__(self.root._expand_batch(batch_shape))
+        return self.__class__(self.root._expand_batch(batch_shape), **self._kwargs)
 
     def _get_indices(self, row_index: IndexType, col_index: IndexType, *batch_indices: IndexType) -> torch.Tensor:
         row_index = row_index.unsqueeze(-1)
@@ -58,7 +58,7 @@ class RootLinearOperator(LinearOperator):
 
         left_tensor = self.root._getitem(row_index, _noop_index, *batch_indices)
         if _equal_indices(row_index, col_index):
-            res = self.__class__(left_tensor)
+            res = self.__class__(left_tensor, **self._kwargs)
         else:
             right_tensor = self.root._getitem(col_index, _noop_index, *batch_indices)
             res = MatmulLinearOperator(left_tensor, right_tensor.mT)
@@ -75,7 +75,7 @@ class RootLinearOperator(LinearOperator):
         self: LinearOperator, other: float | torch.Tensor  # shape: (*batch, M, N)
     ) -> LinearOperator:  # shape: (*batch, M, N)
         if (other > 0).all():
-            res = self.__class__(self.root._mul_constant(other.sqrt()))
+            res = self.__class__(self.root._mul_constant(other.sqrt()), **self._kwargs)
         else:
             res = super()._mul_constant(other)
         return res
