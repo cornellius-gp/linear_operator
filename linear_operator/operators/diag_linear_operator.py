@@ -355,8 +355,11 @@ class ConstantDiagLinearOperator(DiagLinearOperator):
         return self.__class__(self.diag_values.expand(*batch_shape, 1), diag_shape=self.diag_shape)
 
     def _mul_constant(
-        self: LinearOperator, other: float | torch.Tensor  # shape: (*batch, M, N)
+        self: LinearOperator, other: torch.Tensor  # shape: (*batch)
     ) -> LinearOperator:  # shape: (*batch, M, N)
+        # Align batch weights with diag_values (..., 1). Keep scalars zero-dimensional for dtype promotion.
+        if other.ndim > 0:
+            other = other.unsqueeze(-1)
         return self.__class__(self.diag_values * other, diag_shape=self.diag_shape)
 
     def _mul_matrix(
