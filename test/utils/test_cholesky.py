@@ -18,6 +18,10 @@ class TestPSDSafeCholesky(BaseTestCase, unittest.TestCase):
     def _gen_test_psd(self):
         return torch.tensor([[[0.25, -0.75], [-0.75, 2.25]], [[1.0, 1.0], [1.0, 1.0]]])
 
+    def _gen_test_singular(self):
+        # The zero pivots are exact, so Cholesky fails regardless of how the backend rounds
+        return torch.tensor([[[1.0, 0.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 1.0]]])
+
     def test_psd_safe_cholesky_nan(self, cuda=False):
         A = self._gen_test_psd().sqrt()
         with self.assertRaises(NanError) as ctx:
@@ -69,9 +73,9 @@ class TestPSDSafeCholesky(BaseTestCase, unittest.TestCase):
         for dtype in (torch.float, torch.double):
             for batch_mode in (False, True):
                 if batch_mode:
-                    A = self._gen_test_psd().to(device=device, dtype=dtype)
+                    A = self._gen_test_singular().to(device=device, dtype=dtype)
                 else:
-                    A = self._gen_test_psd()[0].to(device=device, dtype=dtype)
+                    A = self._gen_test_singular()[0].to(device=device, dtype=dtype)
                 idx = torch.arange(A.shape[-1], device=A.device)
                 # default values
                 Aprime = A.clone()

@@ -10,6 +10,7 @@ CLAUDE.md
 
 # VS Code settings stuff
 .vscode
+.devcontainer/devcontainer.json
 .pylintrc
 # Project specific
 gpytorch/libfft
