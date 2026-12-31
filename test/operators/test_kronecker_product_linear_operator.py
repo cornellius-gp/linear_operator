@@ -4,7 +4,12 @@ import unittest
 
 import torch
 
-from linear_operator.operators import DenseLinearOperator, KroneckerProductLinearOperator
+from linear_operator.operators import (
+    ConstantMulLinearOperator,
+    DenseLinearOperator,
+    KroneckerProductLinearOperator,
+    SumLinearOperator,
+)
 from linear_operator.test.linear_operator_test_case import LinearOperatorTestCase, RectangularLinearOperatorTestCase
 
 
@@ -111,6 +116,26 @@ class TestKroneckerProductLinearOperatorRectangularMultiBatch(TestKroneckerProdu
             DenseLinearOperator(a), DenseLinearOperator(b), DenseLinearOperator(c)
         )
         return kp_linear_op
+
+
+class TestKroneckerProductRequiresGrad(unittest.TestCase):
+    def test_frozen_tensor_stays_frozen_when_expansion_shares_it(self):
+        # https://github.com/cornellius-gp/gpytorch/issues/2460
+        mat = torch.rand(1, 4, 4, requires_grad=True)
+        outputscale = torch.tensor([2.0])
+        # Expanding a `BatchRepeatLinearOperator` does not create new tensors
+        covar = ConstantMulLinearOperator(DenseLinearOperator(mat), outputscale).repeat(3, 1, 1)
+        KroneckerProductLinearOperator(covar, torch.eye(2).expand(3, 2, 2))
+        self.assertFalse(outputscale.requires_grad)
+
+    def test_frozen_tensor_stays_frozen_under_no_grad(self):
+        frozen = torch.rand(1, 4, 4)
+        # Expanding this view under `no_grad` gives a tensor that does not require a gradient
+        trainable = torch.rand(4, 4).expand(3, 4, 4).requires_grad_(True)
+        linear_op = SumLinearOperator(DenseLinearOperator(frozen).repeat(3, 1, 1), DenseLinearOperator(trainable))
+        with torch.no_grad():
+            KroneckerProductLinearOperator(linear_op, torch.eye(2).expand(3, 2, 2))
+        self.assertFalse(frozen.requires_grad)
 
 
 if __name__ == "__main__":

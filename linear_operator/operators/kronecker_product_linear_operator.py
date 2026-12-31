@@ -85,12 +85,11 @@ class KroneckerProductLinearOperator(LinearOperator):
             )
 
         if len(batch_broadcast_shape):  # Otherwise all linear_ops are non-batch, and we don't need to expand
-            # NOTE: we must explicitly call requires_grad on each of these arguments
-            # for the automatic _bilinear_derivative to work in torch.autograd.Functions
-            linear_ops = tuple(
-                linear_op._expand_batch(batch_broadcast_shape).requires_grad_(linear_op.requires_grad)
-                for linear_op in linear_ops
-            )
+            # NOTE: This context manager is necessary. Enable gradients so that PyTorch could keep `requires_grad` when
+            # the linear operator is rebuilt in custom autograd functions. We cannot rely on `requires_grad_` to set
+            # `requires_grad` ourselves because calling it on the whole operator could unfreeze its frozen tensors.
+            with torch.enable_grad():
+                linear_ops = tuple(linear_op._expand_batch(batch_broadcast_shape) for linear_op in linear_ops)
 
         super().__init__(*linear_ops, **kwargs)
         self.linear_ops = linear_ops
