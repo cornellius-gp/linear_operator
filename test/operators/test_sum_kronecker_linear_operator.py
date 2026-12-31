@@ -24,6 +24,27 @@ class TestSumKroneckerLinearOperator(LinearOperatorTestCase, unittest.TestCase):
     should_call_cg = False
     skip_slq_tests = False
 
+    def test_mismatched_factors(self) -> None:
+        eye = torch.eye(6, dtype=torch.double)
+        scale = torch.tensor(4.0, dtype=torch.double, requires_grad=True)
+        lhs = KroneckerProductLinearOperator(eye[:2, :2], eye[:3, :3])
+        for rhs in (
+            KroneckerProductLinearOperator(eye[:2, :2], eye[:3, :3], scale.view(1, 1)),
+            KroneckerProductLinearOperator(scale * eye[:3, :3], eye[:2, :2]),
+        ):
+            for op in (lhs + rhs, rhs + lhs):
+                with self.subTest(factors=[x.shape for x in rhs.linear_ops], lhs_first=op.linear_ops[0] is lhs):
+                    logdet = op.logdet()
+                    torch.testing.assert_close(logdet, 6 * (1 + scale).log())
+                    (grad,) = torch.autograd.grad(logdet, scale, retain_graph=True)
+                    torch.testing.assert_close(grad, 6 / (1 + scale))
+
+    def test_explicit_sum_does_not_drop_factors(self) -> None:
+        lhs = KroneckerProductLinearOperator(torch.eye(2), torch.eye(3))
+        rhs = KroneckerProductLinearOperator(torch.eye(2), torch.eye(3), 4 * torch.eye(1))
+        with self.assertRaises(ValueError):
+            SumKroneckerLinearOperator(lhs, rhs).logdet()
+
     def create_linear_op(self):
         a = torch.tensor([[4, 0, 2], [0, 3, -1], [2, -1, 3]], dtype=torch.float)
         b = torch.tensor([[2, 1], [1, 2]], dtype=torch.float)
