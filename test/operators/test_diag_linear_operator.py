@@ -4,7 +4,7 @@ import unittest
 
 import torch
 
-from linear_operator.operators import DiagLinearOperator, KroneckerProductDiagLinearOperator
+from linear_operator.operators import ConstantDiagLinearOperator, DiagLinearOperator, KroneckerProductDiagLinearOperator
 from linear_operator.test.linear_operator_test_case import LinearOperatorTestCase
 
 
@@ -121,6 +121,17 @@ class TestDiagLinearOperatorBatch(TestDiagLinearOperator):
         diag = linear_op._diag
         return torch.diag_embed(diag)
 
+    def test_constant_diag_mul_batch_constants(self):
+        diag = ConstantDiagLinearOperator(torch.tensor([[2.0], [3.0]]), diag_shape=4)
+        weights = torch.tensor([5.0, 7.0]).view(2, 1, 1)
+        expected = diag.to_dense() * weights
+        for product in (diag * weights, weights * diag, torch.mul(diag, weights)):
+            self.assertIsInstance(product, ConstantDiagLinearOperator)
+            torch.testing.assert_close(product.to_dense(), expected)
+
+        scalar = torch.tensor(2.0, dtype=torch.float64)
+        torch.testing.assert_close((diag * scalar).to_dense(), diag.to_dense() * scalar)
+
 
 class TestDiagLinearOperatorMultiBatch(TestDiagLinearOperator):
     seed = 0
@@ -162,6 +173,87 @@ class TestKroneckerProductDiagLinearOperator(TestDiagLinearOperator):
 
     def test_log(self):
         pass
+
+
+class TestDiagSolveTriangular(unittest.TestCase):
+    def test_right_solve(self):
+        op = DiagLinearOperator(torch.tensor([2.0, 4.0]))
+        for rhs in (torch.ones(2, 2), torch.ones(3, 2)):
+            with self.subTest(shape=rhs.shape):
+                result = torch.linalg.solve_triangular(op, rhs, upper=False, left=False)
+                torch.testing.assert_close(result @ op.to_dense(), rhs)
+        with self.assertRaises(RuntimeError):
+            torch.linalg.solve_triangular(op, torch.ones(2, 1), upper=False, left=False)
+
+    def test_batched_constant_diagonal(self):
+        op = ConstantDiagLinearOperator(torch.tensor([[2.0], [4.0]]), diag_shape=3)
+        for left in (True, False):
+            with self.subTest(left=left):
+                rhs = torch.ones(2, 3, 2) if left else torch.ones(2, 2, 3)
+                result = torch.linalg.solve_triangular(op, rhs, upper=True, left=left)
+                expected = torch.linalg.solve_triangular(op.to_dense(), rhs, upper=True, left=left)
+                torch.testing.assert_close(result, expected)
+                with self.assertRaises(RuntimeError):
+                    torch.linalg.solve_triangular(op, torch.ones(2, 1), upper=True, left=left)
+
+
+class TestDiagInvQuadVectorBatch(unittest.TestCase):
+    def test_vector_and_matrix_rhs(self):
+        for operator in (DiagLinearOperator, ConstantDiagLinearOperator):
+            for dtype in (torch.float32, torch.float64):
+                for batch_shape in ((), (2,), (2, 3), (1, 3)):
+                    for columns in (None, 1, 3):
+                        for reduce in (False, True):
+                            with self.subTest(
+                                operator=operator.__name__,
+                                dtype=dtype,
+                                batch=batch_shape,
+                                columns=columns,
+                                reduce=reduce,
+                            ):
+                                n = 5
+                                diag_shape = (*batch_shape, 1 if operator is ConstantDiagLinearOperator else n)
+                                diagonal = torch.arange(torch.Size(diag_shape).numel(), dtype=dtype).reshape(diag_shape)
+                                diagonal = (diagonal / 7 + 1).requires_grad_()
+                                reference_diag = diagonal.detach().clone().requires_grad_()
+                                if operator is ConstantDiagLinearOperator:
+                                    linear_op = operator(diagonal, diag_shape=n)
+                                    dense = torch.diag_embed(reference_diag.expand(*batch_shape, n))
+                                else:
+                                    linear_op = operator(diagonal)
+                                    dense = torch.diag_embed(reference_diag)
+                                rhs_shape = (*batch_shape, n) if columns is None else (*batch_shape, n, columns)
+                                rhs = torch.arange(torch.Size(rhs_shape).numel(), dtype=dtype).reshape(rhs_shape)
+                                rhs = (rhs / 11 - 1).requires_grad_()
+                                reference_rhs = rhs.detach().clone().requires_grad_()
+                                matrix_rhs = reference_rhs.unsqueeze(-1) if columns is None else reference_rhs
+                                solved = torch.linalg.solve(dense, matrix_rhs)
+                                expected = (matrix_rhs * solved).sum(-2)
+                                if columns is None:
+                                    expected = expected.squeeze(-1)
+                                elif reduce:
+                                    expected = expected.sum(-1)
+                                expected_logdet = torch.linalg.slogdet(dense).logabsdet
+                                actual, actual_logdet = linear_op.inv_quad_logdet(
+                                    rhs,
+                                    logdet=True,
+                                    reduce_inv_quad=reduce,
+                                )
+                                self.assertEqual(actual.shape, expected.shape)
+                                torch.testing.assert_close(actual, expected)
+                                torch.testing.assert_close(actual_logdet, expected_logdet)
+                                # Different batch/column weights detect gradients leaking across samples.
+                                weights = torch.arange(expected.numel(), dtype=dtype).reshape(expected.shape) + 1
+                                actual_grads = torch.autograd.grad(
+                                    (actual * weights).sum() + actual_logdet.sum(),
+                                    (diagonal, rhs),
+                                )
+                                expected_grads = torch.autograd.grad(
+                                    (expected * weights).sum() + expected_logdet.sum(),
+                                    (reference_diag, reference_rhs),
+                                )
+                                for actual_grad, expected_grad in zip(actual_grads, expected_grads):
+                                    torch.testing.assert_close(actual_grad, expected_grad)
 
 
 if __name__ == "__main__":
