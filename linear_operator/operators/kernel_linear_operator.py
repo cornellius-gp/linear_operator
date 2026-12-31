@@ -43,6 +43,14 @@ def _x_getitem(x, batch_indices, data_index):
     return x
 
 
+class _TransposedCovarFunc:
+    def __init__(self, covar_func: Callable[..., Tensor | LinearOperator]) -> None:
+        self.covar_func = covar_func
+
+    def __call__(self, x1: Tensor, x2: Tensor, **params: Any) -> Tensor | LinearOperator:
+        return self.covar_func(x2, x1, **params).mT
+
+
 class KernelLinearOperator(LinearOperator):
     r"""
     Represents the kernel matrix :math:`\boldsymbol K`
@@ -412,11 +420,19 @@ class KernelLinearOperator(LinearOperator):
     def _transpose_nonbatch(
         self: LinearOperator,  # shape: (*batch, M, N)
     ) -> LinearOperator:  # shape: (*batch, N, M)
+        covar_func = self.covar_func
+        rows, cols = self.num_outputs_per_input
+        if rows != cols:
+            # Different output counts bind each argument to a specific observation type.
+            if isinstance(covar_func, _TransposedCovarFunc):
+                covar_func = covar_func.covar_func
+            else:
+                covar_func = _TransposedCovarFunc(covar_func)
         return self.__class__(
             self.x2,
             self.x1,
-            covar_func=self.covar_func,
-            num_outputs_per_input=self.num_outputs_per_input,
+            covar_func=covar_func,
+            num_outputs_per_input=(cols, rows),
             num_nonbatch_dimensions=self.num_nonbatch_dimensions,
             **self.tensor_params,
             **self.nontensor_params,
