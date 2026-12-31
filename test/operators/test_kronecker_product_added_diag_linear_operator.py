@@ -83,6 +83,20 @@ class TestKroneckerProductAddedKroneckerDiagLinearOperator(TestKroneckerProductA
         )
         return KroneckerProductAddedDiagLinearOperator(kp_linear_op, diag_linear_op)
 
+    def test_root_inv_decomposition_with_kronecker_noise(self) -> None:
+        linear_op = self.create_linear_op()
+        rhs = torch.eye(linear_op.size(-1), dtype=linear_op.dtype)
+        # Use the structured inverse root while keeping the individual factors small enough for eigh.
+        with settings.max_cholesky_size(4):
+            actual = linear_op.root_inv_decomposition().matmul(rhs)
+        expected = torch.linalg.solve(self.evaluate_linear_op(linear_op), rhs)
+        torch.testing.assert_close(actual, expected)
+
+        noise = linear_op.diag_tensor.representation()
+        torch.testing.assert_close(
+            torch.autograd.grad(actual.trace(), noise), torch.autograd.grad(expected.trace(), noise)
+        )
+
 
 class TestKroneckerProductAddedKroneckerConstDiagLinearOperator(TestKroneckerProductAddedKroneckerDiagLinearOperator):
     should_call_lanczos = True
@@ -112,6 +126,24 @@ class TestKroneckerProductAddedKroneckerConstDiagLinearOperator(TestKroneckerPro
             ConstantDiagLinearOperator(f, diag_shape=4),
         )
         return KroneckerProductAddedDiagLinearOperator(kp_linear_op, diag_linear_op)
+
+    def test_index_inverse_with_batched_constant_noise(self) -> None:
+        factor = torch.tensor([[1.0, 0.25], [0.25, 1.0]], dtype=torch.double)
+        scales = factor.new_tensor([[[2.0]], [[0.5]]])
+        noise = KroneckerProductDiagLinearOperator(
+            ConstantDiagLinearOperator(scales, diag_shape=2),
+            ConstantDiagLinearOperator(factor.new_tensor([1.5]), diag_shape=2),
+        )
+        linear_op = KroneckerProductLinearOperator(factor, factor) + noise
+        with settings.max_cholesky_size(2):
+            inverse = linear_op.root_inv_decomposition()
+
+        matrix = torch.kron(factor, factor) + (1.5 * scales.unsqueeze(-1)) * torch.eye(4, dtype=factor.dtype)
+        expected = torch.linalg.solve(matrix, factor.new_tensor([0.0, 1.0, 0.0, 0.0]))
+        self.assertEqual(inverse.shape, matrix.shape)
+        # A single entry only needs two rows of the inverse root.
+        with mock.patch.object(KroneckerProductLinearOperator, "to_dense", side_effect=AssertionError):
+            torch.testing.assert_close(inverse[..., 0, 1], expected[..., 0])
 
 
 class TestKroneckerProductAddedConstDiagLinearOperator(TestKroneckerProductAddedDiagLinearOperator):

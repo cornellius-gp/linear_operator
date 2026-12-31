@@ -92,6 +92,16 @@ class LowRankRootAddedDiagLinearOperator(AddedDiagLinearOperator):
     def _sum_batch(self, dim: int) -> LinearOperator:
         return SumBatchLinearOperator(self, dim)
 
+    def inverse(
+        self: LinearOperator,  # shape: (*batch, N, N)
+    ) -> LinearOperator:  # shape: (*batch, N, N)
+        # If C = I and V = U^\top, then the Woodbury matrix identity simplifies to (A + U C V)^{-1} = A^{-1} - B B^\top,
+        # where B = A^{-1} U \chol(I + U^\top A^{-1} U)^{-\top}.
+        A_inv = self._diag_tensor.inverse()
+        A_inv_U = to_dense(A_inv.matmul(self._linear_op.root))
+        B = torch.linalg.solve_triangular(self.chol_cap_mat.mT, A_inv_U, upper=True, left=False)
+        return A_inv - LowRankRootLinearOperator(B)
+
     def _logdet(self):
         chol_cap_mat = self.chol_cap_mat
         logdet_cap_mat = 2 * torch.diagonal(chol_cap_mat, offset=0, dim1=-2, dim2=-1).log().sum(-1)
