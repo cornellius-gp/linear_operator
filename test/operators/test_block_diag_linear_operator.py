@@ -184,5 +184,26 @@ class TestBlockDiagLinearOperatorMetaClass(unittest.TestCase):
                     BlockDiagLinearOperator(base_diag, block_dim=-2)
 
 
+class TestBlockDiagLinearOperatorMatmulDiag(unittest.TestCase):
+    def test_matmul_diag_broadcast(self) -> None:
+        # (batch shape of the block diagonal operator, batch shape of the diagonal operator)
+        for block_batch, diag_batch in [((), (2,)), ((2,), ()), ((2, 1), (1, 2)), ((2,), (2,))]:
+            with self.subTest(block_batch=block_batch, diag_batch=diag_batch):
+                block_op = BlockDiagLinearOperator(DenseLinearOperator(torch.randn(*block_batch, 3, 2, 2)))
+                diag_op = DiagLinearOperator(torch.randn(*diag_batch, 6))
+                block, diag = block_op.to_dense(), diag_op.to_dense()
+                torch.testing.assert_close((block_op @ diag_op).to_dense(), block @ diag)
+                torch.testing.assert_close((diag_op @ block_op).to_dense(), diag @ block)
+
+    def test_matmul_diag_wrong_size(self) -> None:
+        # The number of entries matches, but the sizes do not
+        block_op = BlockDiagLinearOperator(DenseLinearOperator(torch.randn(2, 3, 2, 2)))
+        diag_op = DiagLinearOperator(torch.randn(12))
+        with self.assertRaises(RuntimeError):
+            block_op @ diag_op
+        with self.assertRaises(RuntimeError):
+            diag_op @ block_op
+
+
 if __name__ == "__main__":
     unittest.main()
