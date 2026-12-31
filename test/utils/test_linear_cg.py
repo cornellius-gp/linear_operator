@@ -119,6 +119,20 @@ class TestLinearCG(unittest.TestCase):
             approx_eigs = torch.linalg.eigvalsh(t_mats[i])
             self.assertTrue(torch.allclose(eigs, approx_eigs, atol=1e-3, rtol=1e-4))
 
+    def test_tridiag_on_last_cg_iteration(self):
+        # With a nonzero component along each eigenvector, the last CG step
+        # completes both the solve and the Lanczos tridiagonalization.
+        for spectrum in ([3.0], [1.0, 4.0]):
+            with self.subTest(spectrum=spectrum):
+                diagonal = torch.tensor(spectrum, dtype=torch.float64)
+                rhs = torch.ones_like(diagonal)
+                size = diagonal.numel()
+                solve, tridiags = linear_cg(
+                    diagonal.diag(), rhs, n_tridiag=1, max_iter=size, max_tridiag_iter=size, tolerance=1e-8
+                )
+                torch.testing.assert_close(solve, diagonal.reciprocal())
+                torch.testing.assert_close(torch.linalg.eigvalsh(tridiags[0]), diagonal)
+
     def test_batch_cg(self):
         batch = 5
         size = 100
