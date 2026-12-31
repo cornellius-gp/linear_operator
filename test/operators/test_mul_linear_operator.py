@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 
 import unittest
+from unittest.mock import patch
 
 import torch
 
-from linear_operator.operators import RootLinearOperator
+from linear_operator.operators import RootLinearOperator, ToeplitzLinearOperator
 from linear_operator.test.linear_operator_test_case import LinearOperatorTestCase
 
 
@@ -15,6 +16,42 @@ def make_random_mat(size, rank, batch_shape=torch.Size(())):
 
 class TestMulLinearOperator(LinearOperatorTestCase, unittest.TestCase):
     seed = 10
+
+    def test_mul_broadcasts_structured_batches(self):
+        left_root = torch.arange(1.0, 7.0).view(2, 1, 3, 1).requires_grad_()
+        right_root = torch.arange(1.0, 10.0).view(3, 3, 1).requires_grad_()
+        left = RootLinearOperator(left_root)
+        right = RootLinearOperator(right_root)
+        expected = left.to_dense() * right.to_dense()
+        rhs = torch.arange(1.0, 4.0).view(3, 1)
+        expected_matmul = expected.matmul(rhs)
+        expected_grads = torch.autograd.grad(expected_matmul.sum(), (left_root, right_root), retain_graph=True)
+        for product in (left * right, right * left, torch.mul(left, right)):
+            self.assertAllClose(product.to_dense(), expected)
+            matmul = product.matmul(rhs)
+            self.assertAllClose(matmul, expected_matmul)
+            grads = torch.autograd.grad(matmul.sum(), (left_root, right_root))
+            for grad, expected_grad in zip(grads, expected_grads):
+                self.assertAllClose(grad, expected_grad)
+
+    def test_mul_broadcasts_after_root_decomposition(self):
+        column = torch.tensor([3.0, 0.5, 0.25], dtype=torch.float64, requires_grad=True)
+        root = torch.arange(1.0, 25.0, dtype=torch.float64).view(4, 3, 2).requires_grad_()
+        left = ToeplitzLinearOperator(column)
+        right = RootLinearOperator(root)
+
+        with patch.object(torch.linalg, "cholesky_ex", wraps=torch.linalg.cholesky_ex) as cholesky:
+            product = left * right
+        self.assertEqual([call.args[0].shape for call in cholesky.call_args_list], [(3, 3)])
+
+        offsets = torch.arange(3)
+        expected = column[(offsets[:, None] - offsets).abs()] * (root @ root.mT)
+        rhs = torch.arange(1.0, 4.0, dtype=torch.float64).unsqueeze(-1)
+        torch.testing.assert_close(product.to_dense(), expected)
+        torch.testing.assert_close(product @ rhs, expected @ rhs)
+        gradients = torch.autograd.grad((product @ rhs).sum(), (column, root))
+        expected_gradients = torch.autograd.grad((expected @ rhs).sum(), (column, root))
+        torch.testing.assert_close(gradients, expected_gradients)
 
     def create_linear_op(self):
         mat1 = make_random_mat(6, 6)

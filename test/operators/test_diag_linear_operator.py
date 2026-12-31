@@ -121,6 +121,17 @@ class TestDiagLinearOperatorBatch(TestDiagLinearOperator):
         diag = linear_op._diag
         return torch.diag_embed(diag)
 
+    def test_constant_diag_mul_batch_constants(self):
+        diag = ConstantDiagLinearOperator(torch.tensor([[2.0], [3.0]]), diag_shape=4)
+        weights = torch.tensor([5.0, 7.0]).view(2, 1, 1)
+        expected = diag.to_dense() * weights
+        for product in (diag * weights, weights * diag, torch.mul(diag, weights)):
+            self.assertIsInstance(product, ConstantDiagLinearOperator)
+            torch.testing.assert_close(product.to_dense(), expected)
+
+        scalar = torch.tensor(2.0, dtype=torch.float64)
+        torch.testing.assert_close((diag * scalar).to_dense(), diag.to_dense() * scalar)
+
 
 class TestDiagLinearOperatorMultiBatch(TestDiagLinearOperator):
     seed = 0
@@ -162,6 +173,28 @@ class TestKroneckerProductDiagLinearOperator(TestDiagLinearOperator):
 
     def test_log(self):
         pass
+
+
+class TestDiagSolveTriangular(unittest.TestCase):
+    def test_right_solve(self):
+        op = DiagLinearOperator(torch.tensor([2.0, 4.0]))
+        for rhs in (torch.ones(2, 2), torch.ones(3, 2)):
+            with self.subTest(shape=rhs.shape):
+                result = torch.linalg.solve_triangular(op, rhs, upper=False, left=False)
+                torch.testing.assert_close(result @ op.to_dense(), rhs)
+        with self.assertRaises(RuntimeError):
+            torch.linalg.solve_triangular(op, torch.ones(2, 1), upper=False, left=False)
+
+    def test_batched_constant_diagonal(self):
+        op = ConstantDiagLinearOperator(torch.tensor([[2.0], [4.0]]), diag_shape=3)
+        for left in (True, False):
+            with self.subTest(left=left):
+                rhs = torch.ones(2, 3, 2) if left else torch.ones(2, 2, 3)
+                result = torch.linalg.solve_triangular(op, rhs, upper=True, left=left)
+                expected = torch.linalg.solve_triangular(op.to_dense(), rhs, upper=True, left=left)
+                torch.testing.assert_close(result, expected)
+                with self.assertRaises(RuntimeError):
+                    torch.linalg.solve_triangular(op, torch.ones(2, 1), upper=True, left=left)
 
 
 class TestDiagInvQuadVectorBatch(unittest.TestCase):
