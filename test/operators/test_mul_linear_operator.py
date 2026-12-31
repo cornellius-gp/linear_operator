@@ -6,12 +6,7 @@ from unittest.mock import patch
 
 import torch
 
-from linear_operator.operators import (
-    DenseLinearOperator,
-    MulLinearOperator,
-    RootLinearOperator,
-    ToeplitzLinearOperator,
-)
+from linear_operator.operators import DenseLinearOperator, MulLinearOperator, RootLinearOperator, ToeplitzLinearOperator
 from linear_operator.test.linear_operator_test_case import LinearOperatorTestCase
 
 
