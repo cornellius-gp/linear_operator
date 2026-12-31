@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 import torch
 
 import linear_operator
-from linear_operator.operators import DenseLinearOperator, DiagLinearOperator, to_dense
+from linear_operator.operators import CholLinearOperator, DenseLinearOperator, DiagLinearOperator, to_dense
 from linear_operator.settings import linalg_dtypes
 from linear_operator.test.base_test_case import BaseTestCase
 from linear_operator.utils.errors import CachingError
@@ -614,7 +614,13 @@ class LinearOperatorTestCase(RectangularLinearOperatorTestCase):
                 actual.backward(gradient=grad)
                 for arg, arg_copy in zip(linear_op.representation(), linear_op_copy.representation()):
                     if arg_copy.requires_grad and arg_copy.is_leaf and arg_copy.grad is not None:
-                        self.assertAllClose(arg.grad, arg_copy.grad, **self.tolerances["grad"])
+                        arg_grad, arg_grad_copy = arg.grad, arg_copy.grad
+                        if isinstance(linear_op, CholLinearOperator):
+                            # Only the factor's own triangle is meaningful: the solve may ignore the other
+                            # triangle, whereas the dense computation also differentiates with respect to it.
+                            mask = torch.triu if linear_op.upper else torch.tril
+                            arg_grad, arg_grad_copy = mask(arg_grad), mask(arg_grad_copy)
+                        self.assertAllClose(arg_grad, arg_grad_copy, **self.tolerances["grad"])
                 self.assertAllClose(rhs.grad, rhs_copy.grad, **self.tolerances["grad"])
                 if lhs is not None:
                     self.assertAllClose(lhs.grad, lhs_copy.grad, **self.tolerances["grad"])
