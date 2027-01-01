@@ -131,6 +131,22 @@ class TestCatLinearOperatorBatchCat(LinearOperatorTestCase, unittest.TestCase):
             linear_op[torch.tensor([0, 1, 1]).view(-1, 1), ...]
 
 
+class TestCatLinearOperatorIndexTables(unittest.TestCase):
+    def test_index_tables(self) -> None:
+        # Includes an empty component, whose position must not appear in idx_to_tensor_idx.
+        sizes = [2, 0, 3, 1]
+        for dim in (0, -1):
+            tensors = [torch.randn(n, 4) if dim == 0 else torch.randn(4, n) for n in sizes]
+            linear_op = CatLinearOperator(*[DenseLinearOperator(t) for t in tensors], dim=dim)
+            self.assertEqual(linear_op.shape, torch.cat(tensors, dim=dim).shape)
+            # The tables are only needed for indexing and should not be built before.
+            for name in ("cat_dim_sizes", "cat_dim_cum_sizes", "idx_to_tensor_idx"):
+                self.assertNotIn(name, linear_op.__dict__)
+            self.assertTrue(torch.equal(linear_op.cat_dim_sizes, torch.tensor(sizes)))
+            self.assertTrue(torch.equal(linear_op.cat_dim_cum_sizes, torch.tensor([0, 2, 2, 5, 6])))
+            self.assertTrue(torch.equal(linear_op.idx_to_tensor_idx, torch.tensor([0, 0, 2, 2, 2, 3])))
+
+
 class TestCatLinearOperatorSliceBounds(unittest.TestCase):
     def test_dense_slice_bounds_and_gradients(self) -> None:
         slices = [
