@@ -216,10 +216,11 @@ class CatLinearOperator(LinearOperator):
         for linear_op_idx, sub_index in zip(linear_op_indices, sub_indices):
             sub_index[self.cat_dim] = sub_index[self.cat_dim] - self.cat_dim_cum_sizes[linear_op_idx]
 
-        res_list = [
-            linear_op._get_indices(sub_index[-2], sub_index[-1], *sub_index[:-2])
-            for linear_op, sub_index in zip(linear_ops, sub_indices)
-        ]
+        res_list = []
+        for linear_op, sub_index in zip(linear_ops, sub_indices):
+            # Each block may live on a different GPU than the output.
+            *batch, row, col = (index.to(linear_op.device) for index in sub_index)
+            res_list.append(linear_op._get_indices(row, col, *batch))
         if len(res_list) == 1:
             return res_list[0].view(target_shape).to(self.device)
         else:
