@@ -428,6 +428,10 @@ class InterpolatedLinearOperator(LinearOperator):
                 right_interp_values=new_right_interp_values,
             )
 
+        if isinstance(other, LinearOperator):
+            # left_t_interp only supports tensors
+            return super().matmul(other)
+
         if other.ndimension() == 1:
             is_vector = True
             other = other.unsqueeze(-1)

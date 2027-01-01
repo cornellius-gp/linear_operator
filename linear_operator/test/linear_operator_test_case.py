@@ -411,6 +411,11 @@ class RectangularLinearOperatorTestCase(BaseTestCase):
         lhs = torch.randn(*linear_op.batch_shape, 4, linear_op.size(-2))
         return self._test_rmatmul(lhs)
 
+    def test_matmul_linear_operator(self):
+        linear_op = self.create_linear_op()
+        rhs = DenseLinearOperator(torch.randn(*linear_op.batch_shape, linear_op.size(-1), 4))
+        return self._test_matmul(rhs)
+
     def test_matmul_diag_matrix(self):
         linear_op = self.create_linear_op()
         diag = torch.rand(*linear_op.batch_shape, linear_op.size(-1))
