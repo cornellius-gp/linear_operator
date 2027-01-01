@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import torch
-from torch.fft import fft, ifft
+from torch.fft import fft, ifft, irfft, rfft
 
 from linear_operator.utils import broadcasting
 
@@ -159,6 +159,33 @@ def sym_toeplitz_matmul(toeplitz_column, tensor):
         - tensor
     """
     return toeplitz_matmul(toeplitz_column, toeplitz_column, tensor)
+
+
+def toeplitz_derivative_quadratic_form(left_vectors, right_vectors):
+    r"""
+    Given left vectors u[j] and right vectors v[j], computes the derivative of the quadratic form
+                                \sum_j u[j]' * T * v[j]
+    with respect to the first column c and the first row r of a (non-symmetric) Toeplitz matrix T.
+
+    The derivatives are the cross-correlations
+                                dc_k = \sum_j \sum_i u[j]_{i+k} v[j]_i
+                                dr_k = \sum_j \sum_i u[j]_i v[j]_{i+k}
+    which are computed with a FFT. The diagonal of T is attributed to the column only, i.e. dr_0 = 0.
+
+    Args:
+        - left_vectors (matrix ... x n x s) - s left vectors u[j] in the quadratic form.
+        - right_vectors (matrix ... x n x s) - s right vectors v[j] in the quadratic form.
+    Returns:
+        - tuple of (... x n) tensors - the derivatives with respect to the column and the row.
+    """
+    size = left_vectors.size(-2)
+    fft_size = 2 * size - 1
+    fft_product = rfft(left_vectors, n=fft_size, dim=-2) * rfft(right_vectors, n=fft_size, dim=-2).conj()
+    correlation = irfft(fft_product.sum(-1), n=fft_size, dim=-1)
+    column_derivative = correlation[..., :size]
+    # The negative lags -1, ..., -(n - 1) are stored in reverse order at the end
+    row_derivative = torch.cat([torch.zeros_like(column_derivative[..., :1]), correlation[..., size:].flip(-1)], dim=-1)
+    return column_derivative, row_derivative
 
 
 def sym_toeplitz_derivative_quadratic_form(left_vectors, right_vectors):
