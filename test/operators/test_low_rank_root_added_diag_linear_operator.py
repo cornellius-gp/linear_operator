@@ -14,6 +14,7 @@ from linear_operator.test.linear_operator_test_case import LinearOperatorTestCas
 class TestLowRankRootAddedDiagLinearOperator(LinearOperatorTestCase, unittest.TestCase):
     seed = 0
     should_test_sample = True
+    should_reuse_cached_root = False  # Uses the Woodbury identity
 
     def create_linear_op(self):
         tensor = torch.randn(5, 2)

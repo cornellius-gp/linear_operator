@@ -513,6 +513,9 @@ class LinearOperatorTestCase(RectangularLinearOperatorTestCase):
     should_call_cg = True
     should_call_lanczos = True
     should_call_lanczos_diagonalization = True
+    # Set to False for operators whose inv_quad_logdet factorizes a smaller structured matrix instead of
+    # reusing a cached root decomposition.
+    should_reuse_cached_root = True
     tolerances = {
         **RectangularLinearOperatorTestCase.tolerances,
         "cholesky": {"rtol": 1e-3, "atol": 1e-5},
@@ -1038,8 +1041,7 @@ class LinearOperatorTestCase(RectangularLinearOperatorTestCase):
     def test_diagonalization_symeig(self):
         return self.test_diagonalization(symeig=True)
 
-    # NOTE: this is currently not executed, and fails if the underscore is removed
-    def _test_triangular_linear_op_inv_quad_logdet(self):
+    def test_triangular_linear_op_inv_quad_logdet(self):
         # now we need to test that a second cholesky isn't being called in the inv_quad_logdet
         with linear_operator.settings.max_cholesky_size(math.inf):
             linear_op = self.create_linear_op()
@@ -1056,7 +1058,8 @@ class LinearOperatorTestCase(RectangularLinearOperatorTestCase):
                 _wrapped_cholesky = MagicMock(wraps=torch.linalg.cholesky_ex)
                 with patch("torch.linalg.cholesky_ex", new=_wrapped_cholesky) as cholesky_mock:
                     self._test_inv_quad_logdet(reduce_inv_quad=True, cholesky=True, linear_op=linear_op)
-                self.assertFalse(cholesky_mock.called)
+                if self.__class__.should_reuse_cached_root:
+                    self.assertFalse(cholesky_mock.called)
 
     def test_root_decomposition_cholesky(self):
         # first test if the root decomposition is accurate

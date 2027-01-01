@@ -22,6 +22,7 @@ class TestSumKroneckerLinearOperator(LinearOperatorTestCase, unittest.TestCase):
     seed = 0
     should_call_lanczos = True
     should_call_cg = False
+    should_reuse_cached_root = False  # Factorizes the Kronecker factors
     skip_slq_tests = False
 
     def create_linear_op(self):
