@@ -197,6 +197,18 @@ class TestIdentityLinearOperator(LinearOperatorTestCase, unittest.TestCase):
         self.assertAllClose(U.to_dense(), torch.eye(linear_op.size(-1)).expand(linear_op.shape))
         self.assertAllClose(Vt.to_dense(), torch.eye(linear_op.size(-1)).expand(linear_op.shape))
 
+    def test_cpu_and_cuda(self):
+        batch_shape = self.create_linear_op().batch_shape
+        linear_op = IdentityLinearOperator(5, batch_shape=batch_shape, dtype=torch.float64, device=torch.device("meta"))
+        converted = linear_op.cpu()
+        self.assertEqual((converted.dtype, converted.device), (torch.float64, torch.device("cpu")))
+        self.assertAllClose(converted.to_dense(), torch.eye(5, dtype=torch.float64).expand(*batch_shape, 5, 5))
+
+        if torch.cuda.is_available():
+            converted = linear_op.cuda()
+            self.assertEqual((converted.dtype, converted.device.type), (torch.float64, "cuda"))
+            self.assertEqual(converted.to_dense().device.type, "cuda")
+
     def test_solve_triangular(self):
         linear_op = self.create_linear_op()
         rhs = torch.randn(linear_op.size(-1))
