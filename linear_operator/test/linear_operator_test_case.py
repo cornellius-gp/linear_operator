@@ -212,6 +212,40 @@ class RectangularLinearOperatorTestCase(BaseTestCase):
             actual = evaluated.__getitem__((slice(1, None, None), Ellipsis, 2))
             self.assertAllClose(res, actual)
 
+    def test_getitem_negative_index(self):
+        linear_op = self.create_linear_op()
+        evaluated = self.evaluate_linear_op(linear_op)
+        noop = slice(None, None, None)
+
+        for index in (
+            (Ellipsis, -1, noop),
+            (Ellipsis, noop, -1),
+            (Ellipsis, -2, noop),
+            (Ellipsis, noop, -2),
+            (Ellipsis, -1, -1),
+            (Ellipsis, 0, -1),
+            (Ellipsis, -1, slice(1, None, None)),
+            (Ellipsis, slice(None, -1, None), -1),
+            (Ellipsis, -1, torch.tensor([0, 2, 1])),
+            (Ellipsis, torch.tensor([0, 2, 1]), -1),
+            (Ellipsis, torch.tensor([-1, 0, -2]), noop),
+            (Ellipsis, noop, torch.tensor([1, -1, -3])),
+            (Ellipsis, torch.tensor([-1, 0, -2]), torch.tensor([1, -1, -3])),
+        ):
+            with self.subTest(index=index):
+                self.assertAllClose(to_dense(linear_op[index]), evaluated[index])
+
+        if linear_op.ndimension() > 2:
+            index = (-1,) * linear_op.ndimension()
+            self.assertAllClose(to_dense(linear_op[index]), evaluated[index])
+            # The row and column are absorbed into the tensor indices
+            index = (torch.tensor([0, -1, 1]), *[0] * (linear_op.ndimension() - 3))
+            tensor_index = torch.tensor([0, 2, -1])
+            for matrix_index in ((1, tensor_index), (-1, tensor_index), (tensor_index, 1), (tensor_index, -1)):
+                with self.subTest(index=(*index, *matrix_index)):
+                    res = linear_op[(*index, *matrix_index)]
+                    self.assertAllClose(to_dense(res), evaluated[(*index, *matrix_index)])
+
     def test_getitem_tensor_index(self):
         linear_op = self.create_linear_op()
         evaluated = self.evaluate_linear_op(linear_op)

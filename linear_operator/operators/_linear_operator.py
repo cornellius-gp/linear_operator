@@ -2872,13 +2872,15 @@ class LinearOperator(object):
 
         # If we're indexing the LT with ints or slices
         # Replace the ints with slices, and we'll just squeeze the dimensions later
+        # (The slice for index -1 has to be open-ended, because slice(-1, 0) is empty)
+        # If the row and column are absorbed, then the ints will be converted to tensor indices instead
         squeeze_row = False
         squeeze_col = False
-        if isinstance(row_index, int):
-            row_index = slice(row_index, row_index + 1, None)
+        if isinstance(row_index, int) and not row_col_are_absorbed:
+            row_index = slice(row_index, (row_index + 1) or None, None)
             squeeze_row = True
-        if isinstance(col_index, int):
-            col_index = slice(col_index, col_index + 1, None)
+        if isinstance(col_index, int) and not row_col_are_absorbed:
+            col_index = slice(col_index, (col_index + 1) or None, None)
             squeeze_col = True
 
         # Call self._getitem - now that the index has been processed

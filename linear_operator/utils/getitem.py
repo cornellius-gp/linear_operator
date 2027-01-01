@@ -102,6 +102,7 @@ def _convert_indices_to_tensors(
     """
     Given an index made up of tensors/slices/ints, returns a tensor-only index that has the
     same outcome as the original index (when applied to the obj)
+    All valid negative indices are replaced by the corresponding non-negative ones.
 
     .. note::
         The length of indices must match the dimensionality of obj
@@ -145,7 +146,7 @@ def _convert_indices_to_tensors(
 
         # int - the tensor index will have only one element
         elif isinstance(index, int):
-            new_index = torch.tensor(index, dtype=torch.long, device=obj.device)
+            new_index = torch.tensor(range(obj.size(dim))[index], dtype=torch.long, device=obj.device)
             new_index = _pad_with_singletons(new_index, num_singletons_before, num_singletons_after)
 
         elif torch.is_tensor(index):
@@ -156,6 +157,11 @@ def _convert_indices_to_tensors(
                 num_singletons_before_tensor = num_singletons_before
                 num_singletons_after_tensor = num_singletons_after
                 num_singletons_before += len(tensor_index_shape)
+            # _get_indices may do arithmetic on the indices, so it can't deal with negative ones
+            # (Leave out-of-range indices as they are, so that they don't wrap around to valid ones)
+            if index.is_signed():
+                size = obj.size(dim)
+                index = torch.where((index < 0) & (index >= -size), index + size, index)
             new_index = _pad_with_singletons(index, num_singletons_before_tensor, num_singletons_after_tensor)
 
         new_indices.append(new_index)
