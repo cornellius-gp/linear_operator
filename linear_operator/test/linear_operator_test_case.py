@@ -581,6 +581,10 @@ class LinearOperatorTestCase(RectangularLinearOperatorTestCase):
             else:
                 self.assertFalse(linear_cg_mock.called)
 
+    def _relevant_grad(self, grad):
+        # Override if some entries of the arguments are structurally zero, so that their gradients are arbitrary
+        return grad
+
     def _test_solve(self, rhs, lhs=None, cholesky=False):
         linear_op = self.create_linear_op().detach().requires_grad_(True)
         linear_op_copy = torch.clone(linear_op).detach().requires_grad_(True)
@@ -614,7 +618,11 @@ class LinearOperatorTestCase(RectangularLinearOperatorTestCase):
                 actual.backward(gradient=grad)
                 for arg, arg_copy in zip(linear_op.representation(), linear_op_copy.representation()):
                     if arg_copy.requires_grad and arg_copy.is_leaf and arg_copy.grad is not None:
-                        self.assertAllClose(arg.grad, arg_copy.grad, **self.tolerances["grad"])
+                        self.assertAllClose(
+                            self._relevant_grad(arg.grad),
+                            self._relevant_grad(arg_copy.grad),
+                            **self.tolerances["grad"],
+                        )
                 self.assertAllClose(rhs.grad, rhs_copy.grad, **self.tolerances["grad"])
                 if lhs is not None:
                     self.assertAllClose(lhs.grad, lhs_copy.grad, **self.tolerances["grad"])
