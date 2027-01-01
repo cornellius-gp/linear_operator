@@ -1320,6 +1320,26 @@ class LinearOperator(object):
             chol = chol._transpose_nonbatch()
         return chol
 
+    @_implements(torch.linalg.cholesky_ex)
+    def cholesky_ex(
+        self: LinearOperator, upper: bool = False, check_errors: bool = False  # shape: (*batch, N, N)
+    ) -> tuple[LinearOperator, Tensor]:  # shape: (*batch, N, N), (*batch)
+        """
+        Cholesky-factorizes the LinearOperator without raising an error if the matrix is not positive definite.
+        Unlike :meth:`cholesky`, this method never adds jitter to the diagonal, and the factor is not cached.
+
+        :param upper: Upper triangular or lower triangular factor (default: False).
+        :param check_errors: Whether to raise a :obj:`torch.linalg.LinAlgError` if any of the matrices is not
+            positive definite (default: False).
+        :return: The Cholesky factor (lower or upper triangular), and an integer tensor that is zero for each matrix
+            that is positive definite. Otherwise, it is the order of the first leading minor that is not positive
+            definite, and the corresponding factor must not be used.
+        """
+        from linear_operator.operators.triangular_linear_operator import TriangularLinearOperator
+
+        chol, info = torch.linalg.cholesky_ex(self.to_dense(), upper=upper, check_errors=check_errors)
+        return TriangularLinearOperator(chol, upper=upper), info
+
     @_implements(torch.clone)
     def clone(
         self: LinearOperator,  # shape: (*batch, M, N)

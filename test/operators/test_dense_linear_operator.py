@@ -95,6 +95,16 @@ class TestDenseLinearOperatorBatch(LinearOperatorTestCase, unittest.TestCase):
             actual = linear_op.matmul(test_mat)
             self.assertLess(torch.linalg.norm(res - actual) / actual.norm(), 0.1)
 
+    def test_cholesky_ex_not_positive_definite(self):
+        # The second matrix is indefinite, and the leading minor of order 2 is the first that fails
+        mat = torch.stack([torch.eye(3), torch.tensor([[1.0, 2.0, 0.0], [2.0, 1.0, 0.0], [0.0, 0.0, 1.0]])])
+        linear_op = DenseLinearOperator(mat)
+        chol, info = torch.linalg.cholesky_ex(linear_op)
+        self.assertEqual(info.tolist(), [0, 2])
+        self.assertAllClose(chol.to_dense()[0], torch.eye(3))
+        with self.assertRaises(torch.linalg.LinAlgError):
+            torch.linalg.cholesky_ex(linear_op, check_errors=True)
+
 
 class TestDenseLinearOperatorMultiBatch(LinearOperatorTestCase, unittest.TestCase):
     seed = 0

@@ -6,6 +6,7 @@ import torch
 
 from linear_operator.operators import DenseLinearOperator, TriangularLinearOperator
 from linear_operator.test.linear_operator_test_case import LinearOperatorTestCase
+from linear_operator.utils.errors import NotPSDError
 
 
 # TODO: create test suite for square, but non-symmetric/PSD linear operators
@@ -76,6 +77,11 @@ class TestTriangularLinearOperator(LinearOperatorTestCase, unittest.TestCase):
 
     def test_cat_rows(self):
         pass
+
+    def test_cholesky_ex(self):
+        linear_op = self.create_linear_op()
+        with self.assertRaisesRegex(NotPSDError, "TriangularLinearOperator does not allow a Cholesky decomposition"):
+            torch.linalg.cholesky_ex(linear_op)
 
     def test_cholesky(self):
         pass

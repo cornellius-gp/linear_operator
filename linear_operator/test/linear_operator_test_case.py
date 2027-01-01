@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 import torch
 
 import linear_operator
-from linear_operator.operators import DenseLinearOperator, DiagLinearOperator, to_dense
+from linear_operator.operators import DenseLinearOperator, DiagLinearOperator, to_dense, TriangularLinearOperator
 from linear_operator.settings import linalg_dtypes
 from linear_operator.test.base_test_case import BaseTestCase
 from linear_operator.utils.errors import CachingError
@@ -770,6 +770,16 @@ class LinearOperatorTestCase(RectangularLinearOperatorTestCase):
             actual = torch.linalg.cholesky(evaluated, upper=upper)
             self.assertAllClose(res, actual, **self.tolerances["cholesky"])
             # TODO: Check gradients
+
+    def test_cholesky_ex(self):
+        linear_op = self.create_linear_op()
+        evaluated = self.evaluate_linear_op(linear_op)
+        for upper in (False, True):
+            res, info = torch.linalg.cholesky_ex(linear_op, upper=upper)
+            actual, actual_info = torch.linalg.cholesky_ex(evaluated, upper=upper)
+            self.assertIsInstance(res, TriangularLinearOperator)
+            self.assertAllClose(res.to_dense(), actual, **self.tolerances["cholesky"])
+            self.assertTrue(torch.equal(info, actual_info))
 
     def test_double(self):
         linear_op = self.create_linear_op()

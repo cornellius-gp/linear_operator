@@ -127,6 +127,17 @@ class DiagLinearOperator(TriangularLinearOperator):
         """
         return self.__class__(self._diag.abs())
 
+    def cholesky_ex(
+        self: LinearOperator, upper: bool = False, check_errors: bool = False  # shape: (*batch, N, N)
+    ) -> tuple[LinearOperator, Tensor]:  # shape: (*batch, N, N), (*batch)
+        # Negated so that NaNs count as failures
+        failed = ~(self._diag > 0)
+        first_failed = failed.int().argmax(dim=-1) + 1
+        info = torch.where(failed.any(dim=-1), first_failed, torch.zeros_like(first_failed)).int()
+        if check_errors and info.any():
+            raise torch.linalg.LinAlgError("cholesky_ex: The diagonal contains elements that are not positive.")
+        return DiagLinearOperator(self._diag.clamp_min(0).sqrt()), info
+
     def add_diagonal(
         self: LinearOperator,  # shape: (*batch, N, N)
         diag: torch.Tensor,  # shape: (..., N) or (..., 1) or ()
