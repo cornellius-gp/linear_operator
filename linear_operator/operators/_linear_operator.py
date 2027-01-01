@@ -2855,7 +2855,15 @@ class LinearOperator(object):
         # Pad the index with empty indices
         index = index + tuple(_noop_index for _ in range(ndimension - len(index)))
 
-        # Make the index a tuple again
+        # Convert one-dimensional masks to positions before broadcasting tensor indices.
+        for dim, idx in enumerate(index):
+            if torch.is_tensor(idx) and idx.dtype == torch.bool and idx.ndim == 1:
+                if idx.numel() != self.size(dim):
+                    raise IndexError(
+                        f"Mask of length {idx.numel()} does not match dimension {dim} of size {self.size(dim)}"
+                    )
+                index = index[:dim] + idx.nonzero(as_tuple=True) + index[dim + 1 :]
+
         *batch_indices, row_index, col_index = index
 
         # Helpers to determine what the final shape will be if we're tensor indexed

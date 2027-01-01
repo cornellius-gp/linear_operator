@@ -188,6 +188,10 @@ class CatLinearOperator(LinearOperator):
         target_shape = torch.broadcast_shapes(*[index.shape for index in indices])
         indices = [index.expand(target_shape).reshape(-1) for index in indices]
         cat_dim_indices = indices[self.cat_dim]
+        if cat_dim_indices.numel() == 0:
+            # An all-false mask selects no components. Use the first for the empty result.
+            empty = self.linear_ops[0]._get_indices(indices[-2], indices[-1], *indices[:-2])
+            return empty.view(target_shape).to(self.device)
 
         # Find out for which indices we switch to different tensors
         target_tensors = self.idx_to_tensor_idx[cat_dim_indices]
@@ -253,6 +257,8 @@ class CatLinearOperator(LinearOperator):
                     res_list.append(res)
 
         elif torch.is_tensor(cat_dim_indices):
+            if cat_dim_indices.ndim == 1 and cat_dim_indices.numel() == 0:
+                return self.linear_ops[0]._getitem(row_index, col_index, *batch_indices).to(self.output_device)
             if cat_dim_indices.dim() > 1:
                 # Supporting broadcasting tensor indices for CatLinearOpeartor is very challenging to implement,
                 # and probably not a feature we need.
