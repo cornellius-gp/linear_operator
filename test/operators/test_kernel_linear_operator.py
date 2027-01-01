@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import unittest
+from itertools import product
 
 import torch
 
@@ -182,3 +183,42 @@ class TestKernelLinearOperatorMultiOutput(TestKernelLinearOperator, unittest.Tes
         for cols in (torch.tensor([0, 1]), torch.tensor([2, 3])):
             with self.subTest(cols=cols):
                 torch.testing.assert_close(linear_op[rows, cols], dense[rows, cols])
+
+    def test_transpose_different_outputs_per_input(self) -> None:
+        # For f(t) = w*t with Var(w) = scale, observe f(x) against both f(y) and f'(y).
+        def covar_func(x1, x2, scale, reverse, lazy):
+            x, y = (x2, x1) if reverse else (x1, x2)
+            features = torch.cat((y, torch.ones_like(y)), dim=-1).flatten(-2).unsqueeze(-1)
+            left, right = (features, x) if reverse else (x, features)
+            return MatmulLinearOperator(left * scale, right.mT) if lazy else (left * scale) @ right.mT
+
+        for batch, reverse, lazy in product([(), (2,)], [False, True], [False, True]):
+            with self.subTest(batch=batch, reverse=reverse, lazy=lazy):
+                x = torch.randn(*batch, 3, 1, dtype=torch.double, requires_grad=True)
+                y = torch.randn(*batch, 2, 1, dtype=torch.double, requires_grad=True)
+                scale = torch.tensor([[1.5]], dtype=torch.double, requires_grad=True)
+                values = x * y.mT
+                dense = scale * torch.stack((values, x.expand_as(values)), dim=-1).flatten(-2)
+                if reverse:
+                    dense = dense.mT
+                op = KernelLinearOperator(
+                    y if reverse else x,
+                    x if reverse else y,
+                    covar_func,
+                    num_outputs_per_input=(2, 1) if reverse else (1, 2),
+                    scale=scale,
+                    reverse=reverse,
+                    lazy=lazy,
+                )
+                transposed = op.mT
+                torch.testing.assert_close(transposed.to_dense(), dense.mT)
+                torch.testing.assert_close(transposed.mT.to_dense(), dense)
+                rhs = torch.randn(*batch, dense.size(-2), 2, dtype=torch.double, requires_grad=True)
+                actual = transposed @ rhs
+                expected = dense.mT @ rhs
+                torch.testing.assert_close(actual, expected)
+                inputs = (x, y, scale, rhs)
+                torch.testing.assert_close(
+                    torch.autograd.grad(actual.square().sum(), inputs),
+                    torch.autograd.grad(expected.square().sum(), inputs),
+                )
